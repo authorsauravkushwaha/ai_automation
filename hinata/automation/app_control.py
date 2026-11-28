@@ -324,6 +324,7 @@ class AppControl:
                 timeout=5,
                 check=False,
                 shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
             if proc.returncode != 0 or not proc.stdout.strip():
                 return
@@ -457,10 +458,34 @@ class AppControl:
             "applications": items[:cap],
         }
 
+    # Terminal applications that should not be duplicated without explicit user consent.
+    TERMINAL_KEYS = frozenset({"terminal", "windows terminal", "command prompt", "powershell", "cmd", "wt"})
+
+    def _is_process_running(self, process_names: list[str]) -> bool:
+        """Check if any of the process names is already running (Windows tasklist)."""
+        if not process_names or os.name != "nt":
+            return False
+        try:
+            out = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0)
+            lower_out = out.lower()
+            return any(p.lower() in lower_out for p in process_names)
+        except Exception:
+            return False
+
     def open(self, name: str) -> dict[str, Any]:
         app = self.resolve_application(name)
         if os.name != "nt":
             raise AutomationError("Application control is available only on Windows 11")
+        # Prevent multiple terminals: if a terminal is already running, reuse it.
+        if app.key in self.TERMINAL_KEYS and app.process_names:
+            if self._is_process_running(app.process_names):
+                return {
+                    "application": app.display_name,
+                    "key": app.key,
+                    "source": app.source,
+                    "pid": None,
+                    "note": "Terminal already running; reused existing window to avoid multiple terminals",
+                }
         try:
             if app.launch_kind in {"shortcut", "uri"}:
                 startfile = getattr(os, "startfile", None)
@@ -473,11 +498,15 @@ class AppControl:
                     "source": app.source,
                     "pid": None,
                 }
+            # Use CREATE_NO_WINDOW to prevent extra console flashes on Windows.
+            creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            if os.name == "nt":
+                creationflags |= getattr(subprocess, "CREATE_NO_WINDOW", 0)
             process = subprocess.Popen(
                 app.command,
                 shell=False,
                 close_fds=True,
-                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+                creationflags=creationflags,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             raise AutomationError(f"Could not open {app.display_name}: {exc}") from exc
@@ -506,6 +535,7 @@ class AppControl:
                     timeout=15,
                     check=False,
                     shell=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
                 )
             except (OSError, subprocess.SubprocessError) as exc:
                 errors.append(str(exc))

@@ -1053,7 +1053,8 @@ def pull_model(model: str, ollama_config: OllamaConfig | None = None) -> int:
     environment["OLLAMA_HOST"] = urlsplit(cfg.host).netloc
     try:
         result = subprocess.run(
-            [executable, "pull", model], env=environment, shell=False, check=False, timeout=1800
+            [executable, "pull", model], env=environment, shell=False, check=False, timeout=1800,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if __import__("os").name == "nt" else 0
         )
     except subprocess.TimeoutExpired:
         print("Model download timed out; run 'hinata model pull' again to resume.", file=sys.stderr)

@@ -100,6 +100,7 @@ def render_offline_png(
                 shell=False,
                 env=env,
                 check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if __import__("os").name == "nt" else 0,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise AutomationError(f"Local SD-Turbo inference did not complete: {exc}") from exc

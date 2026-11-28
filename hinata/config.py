@@ -548,6 +548,7 @@ def restrict_private_path(path: Path) -> None:
                     capture_output=True,
                     timeout=10,
                     shell=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
         else:
             path.chmod(0o700 if path.is_dir() else 0o600)

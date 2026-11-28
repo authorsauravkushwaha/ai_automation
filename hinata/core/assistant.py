@@ -80,10 +80,6 @@ class HinataAssistant:
             vault=self.vault,
             encryption_backend=self.config.security.database_encryption_backend,
         )
-        self.embeddings = OllamaEmbeddings(
-            LLMManager(self.config.ollama, OllamaService(self.config.ollama)),
-            self.config.ollama.embedding_model,
-        )
         self.ollama = OllamaService(self.config.ollama)
         self.llm = LLMManager(self.config.ollama, self.ollama)
         self.embeddings = OllamaEmbeddings(self.llm, self.config.ollama.embedding_model)

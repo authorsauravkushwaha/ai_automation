@@ -342,6 +342,7 @@ class DesktopCockpit:
                 timeout=4.0,
                 check=False,
                 shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
             if res.returncode != 0:
                 raise AutomationError("Could not read Windows clipboard")
@@ -384,7 +385,8 @@ class DesktopCockpit:
             raise AutomationError("Clipboard write exceeds 50,000 character limit")
         if os.name == "nt" and self._user32 is None:
             res = subprocess.run(
-                ["clip"], input=text, text=True, capture_output=True, timeout=4.0, check=False, shell=False
+                ["clip"], input=text, text=True, capture_output=True, timeout=4.0, check=False, shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
             if res.returncode != 0:
                 raise AutomationError("Could not write to Windows clipboard")
@@ -447,6 +449,7 @@ class DesktopCockpit:
                 timeout=6.0,
                 check=False,
                 shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
             reader = csv.reader(io.StringIO(res.stdout))
             for row in reader:

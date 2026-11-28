@@ -105,6 +105,7 @@ class _MainWindowSlices(QMainWindow):
         def voice_error(self, *args: Any, **kwargs: Any) -> Any: ...
 
         _browser_retry_query: str | None
+        _ollama_connecting: bool
         _stop_generation: int
         _voice_capturing: bool
         _voice_resume_at: float
@@ -940,17 +941,24 @@ class SpeechAndTaskMixin(_MainWindowSlices):
 
     def connect_ollama(self, *, download_missing: bool = False) -> None:
         """Start/verify loopback Ollama in the background and report the result."""
+        if getattr(self, "_ollama_connecting", False):
+            return
+        self._ollama_connecting = True
         self.connection_badge.setText("●  CONNECTING TO OLLAMA…")
         self.reconnect_button.setEnabled(False)
-        label = (
-            "Downloading the local model (one-time internet)"
-            if download_missing
-            else "Connecting to local Ollama"
-        )
-        self.run_task(
-            lambda: self.assistant.orchestrator.recheck_model(download_missing=download_missing),
-            self.apply_connection_state,
-            self.connection_error,
+        label = "Downloading the local model (one-time internet)" if download_missing else "Connecting to local Ollama"
+        def _recheck() -> dict:
+            try:
+                return self.assistant.orchestrator.recheck_model(download_missing=download_missing)
+            finally:
+                self._ollama_connecting = False
+        def _ok(r: dict) -> None:
+            self._ollama_connecting = False
+            self.apply_connection_state(r)
+        def _err(m: str) -> None:
+            self._ollama_connecting = False
+            self.connection_error(m)
+        self.run_task(_recheck, _ok, _err,
             label,
         )
 

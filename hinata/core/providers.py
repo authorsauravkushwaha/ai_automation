@@ -102,6 +102,7 @@ class HardwareCapabilityService:
                     timeout=2.0,
                     check=False,
                     shell=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if __import__("os").name == "nt" else 0,
                 )
                 if proc.returncode == 0 and proc.stdout.strip():
                     first = proc.stdout.strip().splitlines()[0]

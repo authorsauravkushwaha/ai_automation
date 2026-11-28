@@ -75,8 +75,9 @@ def _format_json(raw_text: str) -> str:
 def _extract_pdf(raw: bytes) -> str:
     worker = Path(__file__).with_name("pdf_worker.py")
     try:
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         result = subprocess.run([sys.executable, "-I", str(worker)], input=raw,
-                                capture_output=True, timeout=PDF_TIMEOUT_SECONDS, check=False)
+                                capture_output=True, timeout=PDF_TIMEOUT_SECONDS, check=False, creationflags=creationflags)
     except subprocess.TimeoutExpired as exc:
         raise AutomationError("PDF extraction timed out; no changes were made") from exc
     except OSError as exc:

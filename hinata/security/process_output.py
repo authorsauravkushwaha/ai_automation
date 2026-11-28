@@ -105,6 +105,8 @@ def checked_output(argv: list[str], *, timeout: float = 10, max_bytes: int = 1_0
     """Bounded replacement for developer Git check_output (always decoded text)."""
     kwargs.pop("text", None)
     kwargs.pop("stderr", None)
+    if os.name == "nt" and "creationflags" not in kwargs:
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             stdin=subprocess.DEVNULL, start_new_session=os.name != "nt", **kwargs)
     stdout, stderr = capture_bounded(proc, timeout=timeout, max_bytes=max_bytes,
