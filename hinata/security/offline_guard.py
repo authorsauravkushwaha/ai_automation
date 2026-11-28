@@ -78,11 +78,21 @@ class OfflinePolicyError(PermissionError):
 
 def is_loopback_host(host: str) -> bool:
     cleaned = host.strip().strip("[]").lower()
-    if cleaned in LOOPBACK_HOSTS:
+    if cleaned in LOOPBACK_HOSTS or cleaned in {"0.0.0.0", "::", "0:0:0:0:0:0:0:1"}:
         return True
     try:
         addr = ipaddress.ip_address(cleaned)
-        return bool(addr.is_loopback)
+        # Loopback or unspecified (0.0.0.0) should never reach public check
+        return bool(addr.is_loopback or addr.is_unspecified)
+    except ValueError:
+        return False
+
+
+def is_blocked_ip(host: str) -> bool:
+    """True for private/CG NAT/link-local/reserved that must never be treated as public."""
+    try:
+        addr = ipaddress.ip_address(host.strip().strip("[]"))
+        return not addr.is_global or addr.is_private or addr.is_reserved or addr.is_link_local or addr.is_multicast or addr.is_unspecified or str(addr).startswith("100.64.")
     except ValueError:
         return False
 
@@ -90,7 +100,8 @@ def is_loopback_host(host: str) -> bool:
 def offline_child_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
     """Build a hardened offline environment for local child processes (Ollama, STT, PDF, etc.)."""
     source = dict(os.environ if base_env is None else base_env)
-    blocked_prefixes = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+    blocked_prefixes = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NO_PROXY", "no_proxy")
+    # Explicitly nulled to prevent child inheriting stale bypass; re-added securely below
     env = {k: v for k, v in source.items() if not k.startswith(blocked_prefixes)}
     env.update(
         {

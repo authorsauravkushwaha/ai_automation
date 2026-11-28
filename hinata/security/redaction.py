@@ -56,6 +56,7 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     ("payment_card", re.compile(r"\b(?:\d[ -]*?){13,19}\b")),
+    ("pin_block", re.compile(r"(?i)\b(?:pin\s*[:=]\s*\d{4,12}|HINATA PIN[:\s]*\d{4,12})\b")),
     # A bare 64-char hex string is usually a checksum (this project prints SHA-256
     # digests everywhere), so only redact when a secret-ish word introduces it.
     # Raw header lines: the value after these names is a credential regardless
@@ -84,7 +85,7 @@ _SENSITIVE_KEY = re.compile(
     # no token-shape rule can recognise, so the key itself must force redaction.
     r"|authorization|proxy[_-]?authorization|x[_-]?api[_-]?key|api[_-]?key"
     r"|cookie|set[_-]?cookie|session[_-]?id|session[_-]?key|auth|credentials"
-    r"|bearer|jwt|id[_-]?token|signature|signing[_-]?secret|webhook[_-]?secret)"
+    r"|bearer|jwt|id[_-]?token|signature|signing[_-]?secret|webhook[_-]?secret|hinata[_-]?pin|owner[_-]?pin)"
 )
 
 

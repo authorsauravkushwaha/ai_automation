@@ -108,8 +108,9 @@ def public_connection(address: tuple[str, int], timeout: Any = None,
     for family, _, _, _, sockaddr in answers:
         ip = ipaddress.ip_address(str(sockaddr[0]).split("%", 1)[0])
         if (family not in {socket.AF_INET, socket.AF_INET6} or not ip.is_global
-                or ip.is_multicast or ip.is_reserved or getattr(ip, "ipv4_mapped", None)
-                or "%" in str(sockaddr[0])):
+                or ip.is_multicast or ip.is_reserved or ip.is_private or ip.is_link_local
+                or ip.is_unspecified or getattr(ip, "ipv4_mapped", None)
+                or "%" in str(sockaddr[0]) or str(ip).startswith("100.64.")):
             raise OSError("Refusing non-public connect-time address")
     seconds = 30.0 if timeout is None or not isinstance(timeout, (int, float)) else float(timeout)
     deadline = time.monotonic() + max(0.001, seconds)

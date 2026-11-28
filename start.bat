@@ -159,8 +159,11 @@ rem ----------------------------------------------------------------
 where ollama.exe >nul 2>&1 || exit /b 0
 powershell.exe -NoProfile -Command "try { Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2 | Out-Null; exit 0 } catch { exit 1 }" >nul 2>&1
 if not errorlevel 1 exit /b 0
-echo Starting the local Ollama service...
-start "HINATA Ollama" /min ollama.exe serve
+rem Avoid multiple terminals: check if Ollama process already running before spawning
+tasklist /FI "IMAGENAME eq ollama.exe" 2>nul | find /I "ollama.exe" >nul
+if not errorlevel 1 exit /b 0
+echo Starting the local Ollama service hidden in background...
+powershell.exe -NoProfile -Command "Start-Process -FilePath 'ollama.exe' -ArgumentList 'serve' -WindowStyle Hidden" >nul 2>&1
 for /l %%I in (1,1,30) do (
     timeout /t 1 /nobreak >nul 2>&1
     powershell.exe -NoProfile -Command "try { Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2 | Out-Null; exit 0 } catch { exit 1 }" >nul 2>&1

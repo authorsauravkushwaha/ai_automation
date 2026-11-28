@@ -55,3 +55,4 @@ eval-results/
 
 # Downloaded validation browsers, native libraries, and other local tooling
 .cache/
+*.mp4

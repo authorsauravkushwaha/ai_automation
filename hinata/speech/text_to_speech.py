@@ -407,6 +407,7 @@ class TextToSpeech:
                 stderr=subprocess.PIPE,
                 text=True,
                 shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if __import__("os").name == "nt" else 0,
             )
             with self._lock:
                 if cancel.is_set() or generation != self._generation:
@@ -461,6 +462,7 @@ class TextToSpeech:
                     stderr=subprocess.PIPE,
                     text=True,
                     shell=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if __import__("os").name == "nt" else 0,
                 )
                 with self._lock:
                     if cancel.is_set() or generation != self._generation:

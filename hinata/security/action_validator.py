@@ -7,6 +7,9 @@ from typing import Any
 
 from hinata.core.types import ActionRequest
 
+MAX_ARG_CHARS = 50_000
+MAX_ARG_KEYS = 50
+
 
 class ValidationError(ValueError):
     pass

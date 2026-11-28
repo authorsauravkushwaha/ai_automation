@@ -136,6 +136,14 @@ class Database:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA busy_timeout = 5000")
+        connection.execute("PRAGMA synchronous = NORMAL")
+        connection.execute("PRAGMA secure_delete = ON")
+        connection.execute("PRAGMA trusted_schema = OFF")
+        connection.execute("PRAGMA temp_store = MEMORY")
+        try:
+            connection.execute("PRAGMA journal_size_limit = 67108864")
+        except sqlite3.OperationalError:
+            pass
         try:
             yield connection
             connection.commit()
@@ -212,6 +220,8 @@ class Database:
         return redact_value(payload)
 
     def export_json(self, path: str | Path, *, passphrase: str | None = None) -> Path:
+        if isinstance(path, str) and ("\x00" in path or len(path) > 1024):
+            raise ValueError("Invalid export path")
         destination = Path(path).expanduser().resolve()
         destination.parent.mkdir(parents=True, exist_ok=True)
         payload = self.export_memory()
@@ -227,6 +237,8 @@ class Database:
 
     def backup_to(self, destination: str | Path, *, passphrase: str | None = None) -> Path:
         """Create a consistent SQLite backup or passphrase-encrypted archive."""
+        if isinstance(destination, str) and ("\x00" in destination or len(destination) > 1024):
+            raise ValueError("Invalid backup path")
         dest_path = Path(destination).expanduser().resolve()
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         if passphrase:

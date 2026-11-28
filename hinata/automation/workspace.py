@@ -94,6 +94,7 @@ def _linux_netns_supported() -> bool:
             timeout=3.0,
             check=False,
             shell=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
         return probe.returncode == 0
     except (OSError, subprocess.SubprocessError):
@@ -348,9 +349,6 @@ class IsolatedSandboxRunner:
                 unshare = shutil.which("unshare")
                 if unshare:
                     exec_argv = [unshare, "--user", "--map-root-user", "--net", "--fork", *exec_argv]
-
-            mem_bytes = max(256, max_memory_mb) * 1024 * 1024
-            cpu_secs = max(5, int(timeout_seconds) + 2)
             # No preexec_fn in this threaded application. The trusted bootstrap
             # enforces POSIX limits before exec. Linux prlimit additionally caps
             # startup; bootstrap errors prevent executing the requested command.
@@ -380,8 +378,10 @@ class IsolatedSandboxRunner:
             win_job: _WindowsJobSandbox | None = None
             creationflags = 0
             if os.name == "nt":
-                creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
-                    subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000
+                creationflags = (
+                    getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                    | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+                    | getattr(subprocess, "CREATE_NO_WINDOW", 0)
                 )
                 try:
                     win_job = _WindowsJobSandbox(max_memory_mb=max_memory_mb)
@@ -412,7 +412,7 @@ class IsolatedSandboxRunner:
                     # Fallback on Windows hosts nested inside non-breakaway parent jobs.
                     if os.name != "nt":
                         raise
-                    creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                    creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
                     proc = subprocess.Popen(
                         exec_argv,
                         cwd=str(cwd),

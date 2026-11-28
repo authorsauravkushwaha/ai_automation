@@ -309,8 +309,21 @@ class OllamaService:
             "guidance": guidance,
         }
 
+    def _is_already_listening(self) -> bool:
+        """Cross-process guard: check if Ollama port is already open before spawning."""
+        return self._port_open(timeout=0.5) or self._probe(timeout=1.0) is not None
+
     def _spawn_server(self, executable: str) -> bool:
-        """Start ``ollama serve`` detached from this process, without a console."""
+        """Start ``ollama serve`` detached from this process, without a console.
+
+        Prevents multiple visible terminals by using CREATE_NO_WINDOW and
+        checking port availability again inside the lock to avoid races between
+        parallel Hinata processes.
+        """
+        # Final guard inside lock: another process may have started it while we waited.
+        if self._is_already_listening():
+            LOGGER.info("Ollama already listening on %s, skipping spawn", self.base_url)
+            return True
         environment = os.environ.copy()
         environment["OLLAMA_HOST"] = _loopback_host(self.config.host)
         environment["OLLAMA_MAX_LOADED_MODELS"] = "1"
@@ -355,12 +368,14 @@ class OllamaService:
         environment["OLLAMA_MAX_LOADED_MODELS"] = "1"
         environment["OLLAMA_FLASH_ATTENTION"] = "1"
         try:
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
             result = subprocess.run(
                 [executable, "pull", self.config.model],
                 env=environment,
                 shell=False,
                 check=False,
                 timeout=bounded_timeout,
+                creationflags=creationflags,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {

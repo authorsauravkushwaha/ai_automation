@@ -257,7 +257,7 @@ class SystemTuner:
         procs: list[dict[str, Any]] = []
         if os.name == "nt":
             try:
-                out = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True, timeout=5)
+                out = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0)
                 for line in out.splitlines():
                     if name.lower() in line.lower():
                         procs.append({"raw": line[:200]})

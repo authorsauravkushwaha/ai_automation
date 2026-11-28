@@ -465,6 +465,7 @@ class Planner:
         # Validate DAG acyclicity and detect conflicting parallel writes.
         _ = plan.topological_batches()
         self._check_write_conflicts(nodes)
+        self._check_terminal_duplicates(nodes)
         return plan
 
     @staticmethod
@@ -502,6 +503,19 @@ class Planner:
                     raise PlanningError(
                         f"Conflicting unordered writes to '{t1}' between '{n1.step_id}' and '{n2.step_id}'"
                     )
+
+    @staticmethod
+    def _check_terminal_duplicates(nodes: list[PlanNode]) -> None:
+        """Prevent a plan from opening multiple terminal windows at once."""
+        terminal_aliases = {"terminal", "windows terminal", "command prompt", "powershell", "cmd", "wt", "cmd.exe", "powershell.exe", "wt.exe"}
+        count = 0
+        for node in nodes:
+            if node.action.tool == "open_application":
+                name = str(node.action.arguments.get("name", "")).strip().casefold()
+                if name in terminal_aliases or "terminal" in name or "powershell" in name or name in {"cmd", "wt"}:
+                    count += 1
+                    if count > 1:
+                        raise PlanningError("Plan would open multiple terminal windows; only one terminal open per plan is allowed")
 
     @staticmethod
     def _default_agent_for_tool(tool: str) -> str:
