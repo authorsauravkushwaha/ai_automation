@@ -1,5 +1,8 @@
 # Ultron: actual platform and model validation
 
+> **Subsequent quality repair:** [Adaptive Ultron results and limitations](ULTRON_QUALITY.md).
+> The earlier platform/quality checkpoints below remain historical evidence.
+
 Ultron remains **enabled by default**. Saved policy, disabled inference, permission,
 confirmation, PIN and lockdown decisions still take precedence. This report closes
 specific environment-validation gaps; it does not certify all 100 audit findings.

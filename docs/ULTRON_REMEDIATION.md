@@ -1,5 +1,8 @@
 # Ultron audit remediation — working-tree status
 
+> **Subsequent quality repair:** [Adaptive Ultron results and limitations](ULTRON_QUALITY.md).
+> The earlier platform/quality checkpoints below remain historical evidence.
+
 Date: 2026-11-27. Baseline: [100-finding audit](ULTRON_WEAKNESS_AUDIT.md).
 
 **This is a substantial remediation pass, not a claim that all 100 findings are fixed.**

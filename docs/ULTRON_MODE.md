@@ -1,7 +1,7 @@
 # Ultron mode: deeper reasoning, bounded automation
 
 Ultron is the **default startup preset** for HINATA, not a new model. It combines
-existing ultra deliberation with low-risk autonomy and adds a continuously running
+adaptive ultra deliberation with low-risk autonomy and an owner-started
 scheduler with durable dispatch protection. It does not download models, change
 your saved configuration, remove permissions, or grant a Commander Lease.
 
@@ -42,14 +42,16 @@ ultron_enabled = false
 ```
 
 The explicit `--ultron` flag overrides that saved opt-out for one session.
-Both flags must appear **before** the subcommand. The on/off commands are terminal
-controls, not an additional desktop widget. Default Ultron does not start the
+Both flags must appear **before** the subcommand. The commands control terminal
+sessions; the desktop also has an Ultron toggle. Default Ultron does not start the
 scheduler watcher or grant additional permissions to saved jobs.
 
 ### What changes
 
-- **Reasoning:** selects `ultra`, using the existing critique, revision, verification,
-  second-opinion and reflection machinery. Existing time/model-call limits remain
+- **Reasoning:** selects adaptive `ultra`: bounded independent verification for
+  recognized structured answers, at most one short-answer format repair, and
+  critique/revision only where warranted. See [quality evidence and limits](ULTRON_QUALITY.md).
+  Existing time/model-call limits remain
   unchanged. If thinking is disabled in config or `--no-llm` is used, the status
   explicitly reports deliberation unavailable. Model installation/readiness is a
   separate requirement; this status is not a live model connectivity test.

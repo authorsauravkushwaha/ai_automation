@@ -1,5 +1,8 @@
 # Additional Ultron safeguards
 
+> **Subsequent quality repair:** [Adaptive Ultron results and limitations](ULTRON_QUALITY.md).
+> The earlier platform/quality checkpoints below remain historical evidence.
+
 Date: 2026-11-27. This follow-up implements the five proposed workstreams while
 preserving default-on Ultron, saved policy precedence, and confirmation/PIN gates.
 It does **not** close every finding in the original 100-item audit.
