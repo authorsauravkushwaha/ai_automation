@@ -196,7 +196,12 @@ class LocalVault:
 
     @staticmethod
     def import_encrypted_json(source: Path, passphrase: str) -> dict[str, Any]:
-        raw = json.loads(source.expanduser().resolve().read_text(encoding="utf-8"))
+        resolved = source.expanduser().resolve()
+        if resolved.is_symlink():
+            raise ProtectionError("Refusing to import backup via symlink")
+        if resolved.stat().st_size > 10_000_000:
+            raise ProtectionError("Backup file exceeds maximum size")
+        raw = json.loads(resolved.read_text(encoding="utf-8"))
         if not isinstance(raw, dict) or raw.get("format") != "hinata-encrypted-backup":
             raise ProtectionError("File is not a valid HINATA encrypted backup")
         plaintext = decrypt_envelope(
@@ -258,9 +263,13 @@ def write_private(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     restrict_private_path(path.parent)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_bytes(protect_bytes(data))
-    if os.name != "nt":
-        temporary.chmod(0o600)
+    old_umask = os.umask(0o077)
+    try:
+        temporary.write_bytes(protect_bytes(data))
+        if os.name != "nt":
+            temporary.chmod(0o600)
+    finally:
+        os.umask(old_umask)
     temporary.replace(path)
     restrict_private_path(path)
 

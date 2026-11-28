@@ -107,8 +107,7 @@ class OllamaConfig:
             ("ollama.auto_pull", self.auto_pull),
         ):
             _require_bool(value, label)
-        # An empty model means "use whichever model is already present locally",
-        # which keeps a fresh install usable before the configured model downloads.
+        _model_pat = re.compile(r"[A-Za-z0-9._:/@+\-]{1,150}")
         for label, model_val in (
             ("ollama.model", self.model),
             ("ollama.planner_model", self.planner_model),
@@ -116,8 +115,10 @@ class OllamaConfig:
             ("ollama.reviewer_model", self.reviewer_model),
             ("ollama.vision_model", self.vision_model),
         ):
-            if not isinstance(model_val, str) or len(model_val) > 150 or ("\x00" in model_val) or model_val != model_val.strip():
+            if not isinstance(model_val, str) or len(model_val) > 150 or "\x00" in model_val or model_val != model_val.strip():
                 raise ConfigError(f"{label} must be a local model name of at most 150 characters")
+            if model_val and not _model_pat.fullmatch(model_val):
+                raise ConfigError(f"{label} must be a local Ollama model tag (alphanum, ., _, :, -, /, @, +)")
         if not isinstance(self.embedding_model, str) or not self.embedding_model or len(self.embedding_model) > 150 or self.embedding_model != self.embedding_model.strip() or "\x00" in self.embedding_model:
             raise ConfigError("ollama.embedding_model must be a local model name of at most 150 characters")
         if not isinstance(self.hardware_profile, str) or self.hardware_profile not in {"auto", "conservative_cpu", "balanced", "accelerated", "lenovo_loq_i5"}:
@@ -449,6 +450,9 @@ class HinataConfig:
     explicit_autonomy_mode: bool = field(default=False, repr=False)
 
     def validate(self) -> None:
+        raw_dir = str(self.data_dir)
+        if len(raw_dir) > 1024 or "\x00" in raw_dir:
+            raise ConfigError("data_dir path too long or contains null byte")
         self.data_dir = self.data_dir.expanduser().resolve()
         self.ollama.validate()
         self.speech.validate()
@@ -533,6 +537,8 @@ def _section(cls: type[T], values: dict[str, Any], name: str) -> T:
 
 def restrict_private_path(path: Path) -> None:
     """Best-effort owner-only ACLs; embeddings are never uploaded by HINATA."""
+    if len(str(path)) > 1024 or "\x00" in str(path):
+        return
     try:
         if os.name == "nt":
             import subprocess
@@ -567,7 +573,11 @@ def load_config(path: str | Path | None = None) -> HinataConfig:
     )
     raw: dict[str, Any] = {}
     if config_path.exists():
+        if config_path.is_symlink():
+            raise ConfigError(f"Refusing to load config via symlink: {config_path}")
         try:
+            if config_path.stat().st_size > 1_000_000:
+                raise ConfigError(f"Config file too large: {config_path}")
             with config_path.open("rb") as handle:
                 raw = tomllib.load(handle)
         except (OSError, tomllib.TOMLDecodeError) as exc:

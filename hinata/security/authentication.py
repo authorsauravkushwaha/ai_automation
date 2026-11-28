@@ -17,12 +17,13 @@ from hinata.database.database import Database
 class Authentication:
     SETTING_KEY = "owner_pin_pbkdf2"
     LOCKOUT_KEY = "owner_pin_attempts"
-    ITERATIONS = 210_000
-    MIN_ITERATIONS = 100_000
+    ITERATIONS = 310_000  # OWASP 2023 for PBKDF2-SHA256
+    MIN_ITERATIONS = 210_000
     MAX_ITERATIONS = 1_000_000
     SALT_BYTES = 16
     MAX_FAILED_ATTEMPTS = 5
-    LOCKOUT_SECONDS = 60.0
+    LOCKOUT_BASE_SECONDS = 60.0
+    LOCKOUT_MAX_SECONDS = 900.0  # 15 min cap
 
     def __init__(self, database: Database) -> None:
         self.database = database
@@ -60,9 +61,12 @@ class Authentication:
         try:
             failures = max(0, min(int(decoded.get("failures", 0)), self.MAX_FAILED_ATTEMPTS))
             locked_until = max(0.0, float(decoded.get("locked_until", 0.0)))
+            streak_raw = decoded.get("lockout_streak", 0)
+            streak = int(streak_raw) if isinstance(streak_raw, int) else 0
+            streak = max(0, min(streak, 100))
         except (TypeError, ValueError, OverflowError):
-            return {"failures": 0, "locked_until": 0.0}
-        return {"failures": failures, "locked_until": locked_until}
+            return {"failures": 0, "locked_until": 0.0, "lockout_streak": 0}
+        return {"failures": failures, "locked_until": locked_until, "lockout_streak": streak}
 
     def _write_lockout(self, record: dict[str, Any]) -> None:
         self.database.set_setting(self.LOCKOUT_KEY, json.dumps(record, separators=(",", ":")))
@@ -80,7 +84,7 @@ class Authentication:
             # used to reset the counter on *every* failed attempt, so the
             # configured fifth failure never triggered a lockout.
             if record["locked_until"] > now:
-                return min(record["locked_until"], now + self.LOCKOUT_SECONDS) - now
+                return min(record["locked_until"], now + self.LOCKOUT_MAX_SECONDS) - now
             if record["locked_until"]:
                 self._clear_lockout()
             return 0.0
@@ -92,9 +96,13 @@ class Authentication:
             failures = record["failures"] + 1
             locked_until = 0.0
             if failures >= self.MAX_FAILED_ATTEMPTS:
-                locked_until = now + self.LOCKOUT_SECONDS
-                failures = 0
-            self._write_lockout({"failures": failures, "locked_until": locked_until})
+                lockouts = record.get("lockout_streak", 0)
+                lockouts = lockouts if isinstance(lockouts, int) and 0 <= lockouts <= 100 else 0
+                backoff = min(self.LOCKOUT_BASE_SECONDS * (2 ** min(lockouts, 4)), self.LOCKOUT_MAX_SECONDS)
+                locked_until = now + backoff
+                self._write_lockout({"failures": 0, "locked_until": locked_until, "lockout_streak": lockouts + 1})
+                return
+            self._write_lockout({"failures": failures, "locked_until": locked_until, "lockout_streak": int(record.get("lockout_streak", 0)) if isinstance(record.get("lockout_streak"), int) else 0})
 
     @staticmethod
     def _parse_stored(stored: str) -> tuple[str, int, bytes, bytes] | None:
@@ -116,7 +124,11 @@ class Authentication:
 
     def verify_pin(self, pin: object) -> bool:
         stored = self.database.get_setting(self.SETTING_KEY)
-        if not stored or not isinstance(pin, str) or not pin:
+        if not stored:
+            # Dummy KDF to keep timing constant whether PIN is set or not
+            hashlib.pbkdf2_hmac("sha256", b"dummy", b"0123456789abcdef", 1000)
+            return False
+        if not isinstance(pin, str) or not pin:
             return False
         if self.lockout_remaining() > 0:
             return False

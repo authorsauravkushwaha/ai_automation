@@ -17,6 +17,11 @@ from typing import Any
 from hinata.automation.app_control import AutomationError
 from hinata.config import SecurityConfig
 
+WINDOWS_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+}
+
 BLOCKED_OPEN_SUFFIXES = {
     ".exe", ".com", ".bat", ".cmd", ".ps1", ".msi", ".msp", ".scr",
     ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".jar", ".lnk",
@@ -38,10 +43,21 @@ class FileManager:
         except ValueError:
             return False
 
+    def _is_reserved_name(self, name: str) -> bool:
+        stem = name.split(".", 1)[0].upper()
+        return stem in WINDOWS_RESERVED_NAMES or ":" in name or name.endswith((".", " "))
+
     def resolve(self, value: str, *, must_exist: bool = True) -> Path:
         if not value.strip():
             raise AutomationError("A file or folder path is required")
+        if len(value) > 1024:
+            raise AutomationError("Path exceeds maximum length")
+        if "\x00" in value:
+            raise AutomationError("Path contains null byte")
         supplied = Path(value.strip().strip('"')).expanduser()
+        # Block NTFS ADS and reserved device names early
+        if any(self._is_reserved_name(part) for part in supplied.parts):
+            raise AutomationError("Reserved device name or alternate data stream blocked")
         candidates = [supplied] if supplied.is_absolute() else [root / supplied for root in self.roots]
         if not supplied.is_absolute():
             for root in self.roots:
@@ -77,7 +93,7 @@ class FileManager:
         path = self.resolve(value)
         if not path.is_file():
             raise AutomationError(f"Not a file: {path}")
-        if path.suffix.lower() in BLOCKED_OPEN_SUFFIXES:
+        if path.suffix.lower() in BLOCKED_OPEN_SUFFIXES or "".join(path.suffixes).lower().endswith(tuple(BLOCKED_OPEN_SUFFIXES)):
             raise AutomationError("Executable, shortcut, and script files cannot be opened by HINATA")
         self._open_with_windows(path)
         return {"path": str(path)}
