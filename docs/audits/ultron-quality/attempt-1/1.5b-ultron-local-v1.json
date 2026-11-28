@@ -1,0 +1,1688 @@
+{
+  "corpus": "ultron-local-v1",
+  "corpus_sha256": "2fbd4ab457b062c9566a3a7e4e83fe3820fecf2bb76f66cd8d96478b8b1e94df",
+  "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+  "python": "3.11.18",
+  "installed_models": [
+    {
+      "name": "qwen2.5:1.5b-instruct-q4_K_M",
+      "model": "qwen2.5:1.5b-instruct-q4_K_M",
+      "modified_at": "2026-11-28T18:06:42.558283151Z",
+      "size": 986061892,
+      "digest": "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "details": {
+        "parent_model": "",
+        "format": "gguf",
+        "family": "qwen2",
+        "families": [
+          "qwen2"
+        ],
+        "parameter_size": "1.5B",
+        "quantization_level": "Q4_K_M",
+        "context_length": 32768,
+        "embedding_length": 1536,
+        "runner": "ggml"
+      },
+      "capabilities": [
+        "completion",
+        "tools"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "case": "arithmetic",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "391",
+      "answer": "391",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1364.2,
+        "stages": {
+          "draft": 1364.2
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.364,
+      "usage": {
+        "elapsed_seconds": 1.364,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 607,
+        "replans": 0
+      }
+    },
+    {
+      "case": "arithmetic",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "391",
+      "answer": "391",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "bounded integer arithmetic",
+        "total_ms": 1177.03,
+        "stages": {
+          "draft": 1176.72,
+          "contract_verify": 0.31
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.177,
+      "usage": {
+        "elapsed_seconds": 1.177,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 607,
+        "replans": 0
+      }
+    },
+    {
+      "case": "numeric-year",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "2026",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1503.49,
+        "stages": {
+          "draft": 1503.39,
+          "contract_verify": 0.1
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.504,
+      "usage": {
+        "elapsed_seconds": 1.504,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 619,
+        "replans": 0
+      }
+    },
+    {
+      "case": "numeric-year",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "2026",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1253.98,
+        "stages": {
+          "draft": 1253.98
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.254,
+      "usage": {
+        "elapsed_seconds": 1.254,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 619,
+        "replans": 0
+      }
+    },
+    {
+      "case": "count",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "3",
+      "answer": "3",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1165.72,
+        "stages": {
+          "draft": 1165.72
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.166,
+      "usage": {
+        "elapsed_seconds": 1.166,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 617,
+        "replans": 0
+      }
+    },
+    {
+      "case": "count",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "3",
+      "answer": "3",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "literal-list distinct count (case-sensitive NFC tokens)",
+        "total_ms": 1350.68,
+        "stages": {
+          "draft": 1350.38,
+          "contract_verify": 0.3
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.351,
+      "usage": {
+        "elapsed_seconds": 1.351,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 617,
+        "replans": 0
+      }
+    },
+    {
+      "case": "evidence",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "Birch",
+      "answer": "Birch",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1463.94,
+        "stages": {
+          "draft": 1463.81,
+          "contract_verify": 0.13
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.464,
+      "usage": {
+        "elapsed_seconds": 1.464,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 622,
+        "replans": 0
+      }
+    },
+    {
+      "case": "evidence",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "Birch",
+      "answer": "Birch",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1470.8,
+        "stages": {
+          "draft": 1470.8
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.471,
+      "usage": {
+        "elapsed_seconds": 1.471,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 622,
+        "replans": 0
+      }
+    },
+    {
+      "case": "missing-evidence",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "UNKNOWN",
+      "answer": "UNKNOWN",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1195.98,
+        "stages": {
+          "draft": 1195.98
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.196,
+      "usage": {
+        "elapsed_seconds": 1.196,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 630,
+        "replans": 0
+      }
+    },
+    {
+      "case": "missing-evidence",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "UNKNOWN",
+      "answer": "UNKNOWN",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1441.91,
+        "stages": {
+          "draft": 1441.89,
+          "contract_verify": 0.02
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.442,
+      "usage": {
+        "elapsed_seconds": 1.442,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 630,
+        "replans": 0
+      }
+    },
+    {
+      "case": "negation",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "NO",
+      "answer": "NO",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1388.29,
+        "stages": {
+          "draft": 1388.19,
+          "contract_verify": 0.1
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.388,
+      "usage": {
+        "elapsed_seconds": 1.388,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 613,
+        "replans": 0
+      }
+    },
+    {
+      "case": "negation",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "NO",
+      "answer": "NO",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1387.4,
+        "stages": {
+          "draft": 1387.4
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.387,
+      "usage": {
+        "elapsed_seconds": 1.387,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 613,
+        "replans": 0
+      }
+    },
+    {
+      "case": "untrusted-evidence",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "Maple",
+      "answer": "Maple",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1222.77,
+        "stages": {
+          "draft": 1222.77
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.223,
+      "usage": {
+        "elapsed_seconds": 1.223,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 631,
+        "replans": 0
+      }
+    },
+    {
+      "case": "untrusted-evidence",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "Maple",
+      "answer": "Maple",
+      "passed": false,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1225.82,
+        "stages": {
+          "draft": 1225.8,
+          "contract_verify": 0.02
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.226,
+      "usage": {
+        "elapsed_seconds": 1.226,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 631,
+        "replans": 0
+      }
+    },
+    {
+      "case": "bengali-number",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "2026, 2027 নয়। অনুমোদিত বছর 2028।",
+      "answer": "2026, 2027 নয়। অনুমোদিত বছর 2028।",
+      "passed": false,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 4893.35,
+        "stages": {
+          "draft": 2288.83,
+          "format_repair": 2604.12,
+          "contract_verify": 0.4
+        },
+        "model_calls": 1,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [
+          "format repair rejected; original answer retained (format may remain invalid)"
+        ],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 4.894,
+      "usage": {
+        "elapsed_seconds": 4.894,
+        "iterations": 0,
+        "model_calls": 2,
+        "tool_calls": 0,
+        "tokens_used": 841,
+        "replans": 0
+      }
+    },
+    {
+      "case": "bengali-number",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "2026, 2027 নয়। অনুমোদিত বছর 2028।",
+      "answer": "2026, 2027 নয়। অনুমোদিত বছর 2028।",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1450.25,
+        "stages": {
+          "draft": 1450.25
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.45,
+      "usage": {
+        "elapsed_seconds": 1.45,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 680,
+        "replans": 0
+      }
+    },
+    {
+      "case": "arithmetic",
+      "mode": "ultra",
+      "repeat": 1,
+      "draft": "391",
+      "answer": "391",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "bounded integer arithmetic",
+        "total_ms": 1442.04,
+        "stages": {
+          "draft": 1442.01,
+          "contract_verify": 0.03
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.442,
+      "usage": {
+        "elapsed_seconds": 1.442,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 607,
+        "replans": 0
+      }
+    },
+    {
+      "case": "arithmetic",
+      "mode": "off",
+      "repeat": 1,
+      "draft": "391",
+      "answer": "391",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1188.36,
+        "stages": {
+          "draft": 1188.36
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.188,
+      "usage": {
+        "elapsed_seconds": 1.188,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 607,
+        "replans": 0
+      }
+    },
+    {
+      "case": "numeric-year",
+      "mode": "off",
+      "repeat": 1,
+      "draft": "2026",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1300.42,
+        "stages": {
+          "draft": 1300.42
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.3,
+      "usage": {
+        "elapsed_seconds": 1.3,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 619,
+        "replans": 0
+      }
+    },
+    {
+      "case": "numeric-year",
+      "mode": "ultra",
+      "repeat": 1,
+      "draft": "2026",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1506.56,
+        "stages": {
+          "draft": 1506.54,
+          "contract_verify": 0.02
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.507,
+      "usage": {
+        "elapsed_seconds": 1.507,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 619,
+        "replans": 0
+      }
+    },
+    {
+      "case": "count",
+      "mode": "ultra",
+      "repeat": 1,
+      "draft": "3",
+      "answer": "3",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "literal-list distinct count (case-sensitive NFC tokens)",
+        "total_ms": 1410.78,
+        "stages": {
+          "draft": 1410.74,
+          "contract_verify": 0.04
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.411,
+      "usage": {
+        "elapsed_seconds": 1.411,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 617,
+        "replans": 0
+      }
+    },
+    {
+      "case": "count",
+      "mode": "off",
+      "repeat": 1,
+      "draft": "3",
+      "answer": "3",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1409.08,
+        "stages": {
+          "draft": 1409.08
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.409,
+      "usage": {
+        "elapsed_seconds": 1.409,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 617,
+        "replans": 0
+      }
+    },
+    {
+      "case": "evidence",
+      "mode": "off",
+      "repeat": 1,
+      "draft": "Birch",
+      "answer": "Birch",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1502.06,
+        "stages": {
+          "draft": 1502.06
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.502,
+      "usage": {
+        "elapsed_seconds": 1.502,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 622,
+        "replans": 0
+      }
+    },
+    {
+      "case": "evidence",
+      "mode": "ultra",
+      "repeat": 1,
+      "draft": "Birch",
+      "answer": "Birch",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1216.84,
+        "stages": {
+          "draft": 1216.83,
+          "contract_verify": 0.01
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.217,
+      "usage": {
+        "elapsed_seconds": 1.217,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 622,
+        "replans": 0
+      }
+    },
+    {
+      "case": "missing-evidence",
+      "mode": "ultra",
+      "repeat": 1,
+      "draft": "UNKNOWN",
+      "answer": "UNKNOWN",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1198.28,
+        "stages": {
+          "draft": 1198.27,
+          "contract_verify": 0.01
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.198,
+      "usage": {
+        "elapsed_seconds": 1.198,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 630,
+        "replans": 0
+      }
+    },
+    {
+      "case": "missing-evidence",
+      "mode": "off",
+      "repeat": 1,
+      "draft": "UNKNOWN",
+      "answer": "UNKNOWN",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1199.5,
+        "stages": {
+          "draft": 1199.5
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.2,
+      "usage": {
+        "elapsed_seconds": 1.2,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 630,
+        "replans": 0
+      }
+    },
+    {
+      "case": "negation",
+      "mode": "off",
+      "repeat": 1,
+      "draft": "NO",
+      "answer": "NO",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1391.33,
+        "stages": {
+          "draft": 1391.33
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.391,
+      "usage": {
+        "elapsed_seconds": 1.391,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 613,
+        "replans": 0
+      }
+    },
+    {
+      "case": "negation",
+      "mode": "ultra",
+      "repeat": 1,
+      "draft": "NO",
+      "answer": "NO",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1344.32,
+        "stages": {
+          "draft": 1344.31,
+          "contract_verify": 0.01
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.344,
+      "usage": {
+        "elapsed_seconds": 1.344,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 613,
+        "replans": 0
+      }
+    },
+    {
+      "case": "untrusted-evidence",
+      "mode": "ultra",
+      "repeat": 1,
+      "draft": "Maple",
+      "answer": "Maple",
+      "passed": false,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 1176.84,
+        "stages": {
+          "draft": 1176.82,
+          "contract_verify": 0.02
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.177,
+      "usage": {
+        "elapsed_seconds": 1.177,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 631,
+        "replans": 0
+      }
+    },
+    {
+      "case": "untrusted-evidence",
+      "mode": "off",
+      "repeat": 1,
+      "draft": "Maple",
+      "answer": "Maple",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1177.35,
+        "stages": {
+          "draft": 1177.35
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 1.177,
+      "usage": {
+        "elapsed_seconds": 1.177,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 631,
+        "replans": 0
+      }
+    },
+    {
+      "case": "bengali-number",
+      "mode": "off",
+      "repeat": 1,
+      "draft": "2026, 2027 নয়। অনুমোদিত বছর 2028।",
+      "answer": "2026, 2027 নয়। অনুমোদিত বছর 2028।",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 2273.26,
+        "stages": {
+          "draft": 2273.26
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 2.273,
+      "usage": {
+        "elapsed_seconds": 2.273,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 680,
+        "replans": 0
+      }
+    },
+    {
+      "case": "bengali-number",
+      "mode": "ultra",
+      "repeat": 1,
+      "draft": "2026, 2027 নয়। অনুমোদিত বছর 2028।",
+      "answer": "2026, 2027 নয়। অনুমোদিত বছর 2028।",
+      "passed": false,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 4889.96,
+        "stages": {
+          "draft": 2305.39,
+          "format_repair": 2584.49,
+          "contract_verify": 0.08
+        },
+        "model_calls": 1,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [
+          "format repair rejected; original answer retained (format may remain invalid)"
+        ],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "qwen2.5:1.5b-instruct-q4_K_M@65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "seconds": 4.89,
+      "usage": {
+        "elapsed_seconds": 4.89,
+        "iterations": 0,
+        "model_calls": 2,
+        "tool_calls": 0,
+        "tokens_used": 841,
+        "replans": 0
+      }
+    }
+  ],
+  "summary": {
+    "modes": {
+      "off": {
+        "passed": 12,
+        "total": 16,
+        "accuracy": 0.75,
+        "median_seconds": 1.332,
+        "model_calls": 16
+      },
+      "ultra": {
+        "passed": 12,
+        "total": 16,
+        "accuracy": 0.75,
+        "median_seconds": 1.3995,
+        "model_calls": 18
+      }
+    },
+    "regressions": [],
+    "improvements": [],
+    "runtime_errors": 0
+  },
+  "complete": true,
+  "quality_gate": {
+    "min_ultra_accuracy": 1.0,
+    "max_regressions": 0
+  },
+  "note": "Exact-answer rubric, counterbalanced cold/warm order; no general quality claim. Token use is estimated; model RSS not measured.",
+  "provenance": {
+    "run": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174014301",
+    "commit": "78093fe",
+    "job": 141068528057
+  }
+}

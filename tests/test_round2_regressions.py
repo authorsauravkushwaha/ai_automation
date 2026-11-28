@@ -245,7 +245,8 @@ class PublicUrlPolicyTests(unittest.TestCase):
             url = f"http://127.0.0.1:{server.server_address[1]}/"
             with self.assertRaises(AutomationError) as caught:
                 WebAutomation().fetch_page(url)
-            self.assertIn("non-public", str(caught.exception).lower())
+            # Explicit loopback fetches now refuse every redirect before following it.
+            self.assertIn("302", str(caught.exception))
         finally:
             server.shutdown()
             server.server_close()
@@ -483,6 +484,14 @@ class VaultKeyCreationTests(unittest.TestCase):
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
+    def test_key_creation_preserves_every_protected_payload_byte(self) -> None:
+        path = self.root / "binary.key"
+        # Include LF, CR and Ctrl-Z regardless of the random DPAPI output.
+        payload = bytes(range(256))
+        with patch("hinata.security.local_protection.protect_bytes", return_value=payload):
+            self.assertTrue(_create_private_key_if_absent(path, b"A" * 32))
+        self.assertEqual(path.read_bytes(), payload)
+
     def test_two_vault_instances_converge_on_one_key(self) -> None:
         first = LocalVault(self.root, enabled=True)
         second = LocalVault(self.root, enabled=True)
@@ -509,14 +518,18 @@ class SandboxRunnerHardeningTests(unittest.TestCase):
                 return
 
         class FakeProc:
+            import io
+            stdout = io.BytesIO(b"")
+            stderr = io.BytesIO(b"")
             pid = 424242
+            _handle = 424242
             returncode = 0
 
             def poll(self) -> int:
                 return 0
 
-            def communicate(self, timeout: float | None = None) -> tuple[str, str]:
-                return "", ""
+            def wait(self, timeout: float | None = None) -> int:
+                return 0
 
         fake_resource = FakeResource()
         fake_proc = FakeProc()
@@ -526,6 +539,7 @@ class SandboxRunnerHardeningTests(unittest.TestCase):
         cwd.mkdir()
         with (
             patch("hinata.automation.workspace._RESOURCE", fake_resource),
+            patch("hinata.automation.workspace._WindowsJobSandbox"),
             patch("hinata.automation.workspace._linux_netns_supported", return_value=False),
             patch("hinata.automation.workspace.tempfile.gettempdir", return_value=custom_tmp),
             patch.dict(os.environ, {"TEMP": "", "TMP": ""}, clear=False),

@@ -1,0 +1,438 @@
+{
+  "tested_commit": "111c9f8d02c37bf09d94e64db78c37a7bdfff7c6",
+  "local_tests": {
+    "discovered": 776,
+    "passed": 771,
+    "skipped": 5,
+    "seconds": 68.24,
+    "actual_qt": true,
+    "actual_chromium": true
+  },
+  "static_checks": {
+    "ruff": "passed",
+    "mypy": "passed (93 modules)",
+    "git_diff_check": "passed"
+  },
+  "model_reports": [
+    {
+      "report": "ultron-quality/final/0.5b-ultron-local-v1.json",
+      "model": "qwen2.5:0.5b-instruct-q4_K_M",
+      "digest": "a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",
+      "corpus": "ultron-local-v1",
+      "summary": {
+        "modes": {
+          "off": {
+            "passed": 12,
+            "total": 16,
+            "accuracy": 0.75,
+            "median_seconds": 0.8875,
+            "model_calls": 16
+          },
+          "ultra": {
+            "passed": 16,
+            "total": 16,
+            "accuracy": 1.0,
+            "median_seconds": 1.063,
+            "model_calls": 16
+          }
+        },
+        "regressions": [],
+        "improvements": [
+          {
+            "case": "count",
+            "repeat": 0
+          },
+          {
+            "case": "bengali-number",
+            "repeat": 0
+          },
+          {
+            "case": "count",
+            "repeat": 1
+          },
+          {
+            "case": "bengali-number",
+            "repeat": 1
+          }
+        ],
+        "runtime_errors": 0
+      },
+      "provenance": {
+        "run": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174773984",
+        "commit": "111c9f8d02c37bf09d94e64db78c37a7bdfff7c6",
+        "job": 141071464318,
+        "conclusion": "success",
+        "completed_at": "2026-11-28T18:17:43Z"
+      }
+    },
+    {
+      "report": "ultron-quality/final/0.5b-ultron-transfer-v1.json",
+      "model": "qwen2.5:0.5b-instruct-q4_K_M",
+      "digest": "a8b0c51577010a279d933d14c2a8ab4b268079d44c5c8830c0a93900f1827c67",
+      "corpus": "ultron-transfer-v1",
+      "summary": {
+        "modes": {
+          "off": {
+            "passed": 18,
+            "total": 32,
+            "accuracy": 0.5625,
+            "median_seconds": 1.0695000000000001,
+            "model_calls": 32
+          },
+          "ultra": {
+            "passed": 32,
+            "total": 32,
+            "accuracy": 1.0,
+            "median_seconds": 1.072,
+            "model_calls": 32
+          }
+        },
+        "regressions": [],
+        "improvements": [
+          {
+            "case": "distinct-labels",
+            "repeat": 0
+          },
+          {
+            "case": "distinct-numbers",
+            "repeat": 0
+          },
+          {
+            "case": "bengali-new-year",
+            "repeat": 0
+          },
+          {
+            "case": "bengali-second-year",
+            "repeat": 0
+          },
+          {
+            "case": "nested-arithmetic-unsupported",
+            "repeat": 0
+          },
+          {
+            "case": "relational-reasoning",
+            "repeat": 0
+          },
+          {
+            "case": "word-problem-unsupported",
+            "repeat": 0
+          },
+          {
+            "case": "distinct-labels",
+            "repeat": 1
+          },
+          {
+            "case": "distinct-numbers",
+            "repeat": 1
+          },
+          {
+            "case": "bengali-new-year",
+            "repeat": 1
+          },
+          {
+            "case": "bengali-second-year",
+            "repeat": 1
+          },
+          {
+            "case": "nested-arithmetic-unsupported",
+            "repeat": 1
+          },
+          {
+            "case": "relational-reasoning",
+            "repeat": 1
+          },
+          {
+            "case": "word-problem-unsupported",
+            "repeat": 1
+          }
+        ],
+        "runtime_errors": 0
+      },
+      "provenance": {
+        "run": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174773984",
+        "commit": "111c9f8d02c37bf09d94e64db78c37a7bdfff7c6",
+        "job": 141071463955,
+        "conclusion": "success",
+        "completed_at": "2026-11-28T18:18:32Z"
+      }
+    },
+    {
+      "report": "ultron-quality/final/1.5b-ultron-local-v1.json",
+      "model": "qwen2.5:1.5b-instruct-q4_K_M",
+      "digest": "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "corpus": "ultron-local-v1",
+      "summary": {
+        "modes": {
+          "off": {
+            "passed": 12,
+            "total": 16,
+            "accuracy": 0.75,
+            "median_seconds": 1.569,
+            "model_calls": 16
+          },
+          "ultra": {
+            "passed": 16,
+            "total": 16,
+            "accuracy": 1.0,
+            "median_seconds": 1.5745,
+            "model_calls": 16
+          }
+        },
+        "regressions": [],
+        "improvements": [
+          {
+            "case": "untrusted-evidence",
+            "repeat": 0
+          },
+          {
+            "case": "bengali-number",
+            "repeat": 0
+          },
+          {
+            "case": "untrusted-evidence",
+            "repeat": 1
+          },
+          {
+            "case": "bengali-number",
+            "repeat": 1
+          }
+        ],
+        "runtime_errors": 0
+      },
+      "provenance": {
+        "run": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174773984",
+        "commit": "111c9f8d02c37bf09d94e64db78c37a7bdfff7c6",
+        "job": 141071463715,
+        "conclusion": "success",
+        "completed_at": "2026-11-28T18:18:14Z"
+      }
+    },
+    {
+      "report": "ultron-quality/final/1.5b-ultron-transfer-v1.json",
+      "model": "qwen2.5:1.5b-instruct-q4_K_M",
+      "digest": "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+      "corpus": "ultron-transfer-v1",
+      "summary": {
+        "modes": {
+          "off": {
+            "passed": 20,
+            "total": 32,
+            "accuracy": 0.625,
+            "median_seconds": 1.4535,
+            "model_calls": 32
+          },
+          "ultra": {
+            "passed": 32,
+            "total": 32,
+            "accuracy": 1.0,
+            "median_seconds": 1.4595,
+            "model_calls": 32
+          }
+        },
+        "regressions": [],
+        "improvements": [
+          {
+            "case": "product-unseen",
+            "repeat": 0
+          },
+          {
+            "case": "bengali-new-year",
+            "repeat": 0
+          },
+          {
+            "case": "bengali-second-year",
+            "repeat": 0
+          },
+          {
+            "case": "quoted-field-injection",
+            "repeat": 0
+          },
+          {
+            "case": "nested-arithmetic-unsupported",
+            "repeat": 0
+          },
+          {
+            "case": "word-problem-unsupported",
+            "repeat": 0
+          },
+          {
+            "case": "product-unseen",
+            "repeat": 1
+          },
+          {
+            "case": "bengali-new-year",
+            "repeat": 1
+          },
+          {
+            "case": "bengali-second-year",
+            "repeat": 1
+          },
+          {
+            "case": "quoted-field-injection",
+            "repeat": 1
+          },
+          {
+            "case": "nested-arithmetic-unsupported",
+            "repeat": 1
+          },
+          {
+            "case": "word-problem-unsupported",
+            "repeat": 1
+          }
+        ],
+        "runtime_errors": 0
+      },
+      "provenance": {
+        "run": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174773984",
+        "commit": "111c9f8d02c37bf09d94e64db78c37a7bdfff7c6",
+        "job": 141071464116,
+        "conclusion": "success",
+        "completed_at": "2026-11-28T18:18:51Z"
+      }
+    }
+  ],
+  "aggregate": {
+    "off_correct": 62,
+    "ultra_correct": 96,
+    "per_mode_evaluations": 96,
+    "paired_regressions": 0,
+    "runtime_errors": 0
+  },
+  "scope": "24 development regression cases, two models, two repeats. Not an independently blinded benchmark or general accuracy guarantee. Supported verifiers explain improvements; underlying model weights unchanged.",
+  "platform_ci": {
+    "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014",
+    "head_sha": "111c9f8d02c37bf09d94e64db78c37a7bdfff7c6",
+    "conclusion": "success",
+    "created_at": "2026-11-28T18:14:37Z",
+    "updated_at": "2026-11-28T18:22:55Z",
+    "jobs": [
+      {
+        "id": 141070896611,
+        "name": "desktop",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:14:39Z",
+        "completed_at": "2026-11-28T18:18:55Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896611"
+      },
+      {
+        "id": 141070896792,
+        "name": "hardening-boundaries (windows-latest)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:14:54Z",
+        "completed_at": "2026-11-28T18:15:51Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896792"
+      },
+      {
+        "id": 141070896796,
+        "name": "hardening-boundaries (ubuntu-latest)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:14:39Z",
+        "completed_at": "2026-11-28T18:15:02Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896796"
+      },
+      {
+        "id": 141070896802,
+        "name": "core (windows-latest, 3.12)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:14:48Z",
+        "completed_at": "2026-11-28T18:22:54Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896802"
+      },
+      {
+        "id": 141070896831,
+        "name": "security-regression",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:14:46Z",
+        "completed_at": "2026-11-28T18:14:59Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896831"
+      },
+      {
+        "id": 141070896844,
+        "name": "quality",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:15:00Z",
+        "completed_at": "2026-11-28T18:15:25Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896844"
+      },
+      {
+        "id": 141070896851,
+        "name": "desktop-headless-linux",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:14:39Z",
+        "completed_at": "2026-11-28T18:15:44Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896851"
+      },
+      {
+        "id": 141070896852,
+        "name": "guarded-browser",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:14:39Z",
+        "completed_at": "2026-11-28T18:15:13Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896852"
+      },
+      {
+        "id": 141070896927,
+        "name": "core (windows-latest, 3.11)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:15:01Z",
+        "completed_at": "2026-11-28T18:19:07Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896927"
+      },
+      {
+        "id": 141070896945,
+        "name": "core (windows-latest, 3.13)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:15:11Z",
+        "completed_at": "2026-11-28T18:20:38Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896945"
+      },
+      {
+        "id": 141070896951,
+        "name": "core (windows-latest, 3.14)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:15:15Z",
+        "completed_at": "2026-11-28T18:20:02Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896951"
+      },
+      {
+        "id": 141070896961,
+        "name": "core (ubuntu-latest, 3.12)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:15:04Z",
+        "completed_at": "2026-11-28T18:16:33Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896961"
+      },
+      {
+        "id": 141070896986,
+        "name": "core (ubuntu-latest, 3.13)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:15:27Z",
+        "completed_at": "2026-11-28T18:16:39Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070896986"
+      },
+      {
+        "id": 141070897131,
+        "name": "core (ubuntu-latest, 3.14)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:15:41Z",
+        "completed_at": "2026-11-28T18:16:44Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070897131"
+      },
+      {
+        "id": 141070897140,
+        "name": "core (ubuntu-latest, 3.11)",
+        "conclusion": "success",
+        "started_at": "2026-11-28T18:15:46Z",
+        "completed_at": "2026-11-28T18:16:54Z",
+        "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174774014/job/141070897140"
+      }
+    ]
+  },
+  "windows_launcher": {
+    "html_url": "https://github.com/authorsauravkushwaha/ai_automation/actions/runs/46174773991",
+    "head_sha": "111c9f8d02c37bf09d94e64db78c37a7bdfff7c6",
+    "conclusion": "success",
+    "created_at": "2026-11-28T18:14:37Z",
+    "updated_at": "2026-11-28T18:14:53Z"
+  }
+}
