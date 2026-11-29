@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 import tempfile
 import threading
@@ -181,6 +180,13 @@ class AISpeedAndPowerTests(unittest.TestCase):
                 assistant.llm.complete.assert_not_called()
                 self.assertEqual(response.data["thinking"]["model_calls"], 0)
                 self.assertEqual(response.data["thinking"]["confidence"], "high")
+
+                # Non-computable contracts fall through to the model cleanly without error.
+                assistant.llm.complete = MagicMock(return_value='{"type":"chat","content":"Guido"}')
+                fallback = assistant.process_text("Who invented Python? Return only the name.")
+                self.assertTrue(fallback.success)
+                self.assertEqual(fallback.text, "Guido")
+                assistant.llm.complete.assert_called_once()
             finally:
                 assistant.close()
 

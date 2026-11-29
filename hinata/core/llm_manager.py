@@ -218,7 +218,7 @@ class LLMManager:
                     "keep_alive": self.config.keep_alive,
                     "options": self._build_options(num_predict=1),
                 },
-                timeout=min(30.0, float(self.config.timeout_seconds)),
+                timeout=min(30, int(self.config.timeout_seconds)),
             )
             with self._warmup_lock:
                 self._warmed_models.add(model)

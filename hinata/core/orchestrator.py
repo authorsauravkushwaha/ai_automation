@@ -364,7 +364,9 @@ class Orchestrator:
                     ):
                         contract = answer_contract(cleaned)
                         if contract is not None:
-                            exact_answer, _ = computed_answer(cleaned, contract)
+                            computed = computed_answer(cleaned, contract)
+                            if computed is not None:
+                                exact_answer = computed[0]
                     if exact_answer is not None:
                         draft_reply = json.dumps({"type": "chat", "content": exact_answer})
                     else:
