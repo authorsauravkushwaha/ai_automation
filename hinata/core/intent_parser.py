@@ -85,6 +85,12 @@ class IntentParser:
             language, task = match.group(1), match.group(2).strip()
             task = task or f"Create a complete starter program in {language}."
             return self._action("write_code", {"language": language, "task": task}, text)
+        match = re.fullmatch(
+            r"break[ -]even price (\d{1,12}(?:\.\d{1,2})?) variable (\d{1,12}(?:\.\d{1,2})?) fixed (\d{1,12}(?:\.\d{1,2})?)",
+            stripped, re.IGNORECASE,
+        )
+        if match:
+            return self._action("business_break_even", {"price": match.group(1), "variable_cost": match.group(2), "fixed_cost": match.group(3)}, text)
         # J.A.R.V.I.S. tactical & desktop cockpit natural commands
         if re.fullmatch(
             r"(?:executive|tactical|morning|jarvis|status)\s+(?:briefing|report)|brief\s+me",
@@ -173,6 +179,10 @@ class IntentParser:
         match = re.fullmatch(r"(?:generate|create|make)\s+image\s+(.+?)\s+(?:to|at)\s+(.+)", stripped, re.IGNORECASE)
         if match:
             return self._action("generate_image", {"prompt": match.group(1), "output_path": match.group(2)}, text)
+        # Explicit website builds use the existing approval-gated project builder.
+        match = re.fullmatch(r"(?:build|create|develop)\s+(?:a\s+)?website\s+(.+?)\s+(?:in|at)\s+(.+)", stripped, re.IGNORECASE)
+        if match:
+            return self._action("build_project", {"specification": match.group(1).strip(), "project_dir": match.group(2).strip(), "template": "web_dashboard"}, text)
         match = re.fullmatch(r"(?:build|create)\s+project\s+(.+?)\s+(?:in|at)\s+(.+)", stripped, re.IGNORECASE)
         if match:
             return self._action("build_project", {"specification": match.group(1), "project_dir": match.group(2)}, text)

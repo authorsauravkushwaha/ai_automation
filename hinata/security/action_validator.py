@@ -21,6 +21,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "scroll_window": {"required": ["direction"], "properties": {"direction": ("enum", ["up", "down"]), "steps": ("integer", 1, 10)}},
     "fetch_webpage": {"required": ["url"], "properties": {"url": ("string", 8, 2048), "max_chars": ("integer", 200, 15000)}},
     "list_installed_apps": {"required": [], "properties": {"query": ("string", 0, 100), "limit": ("integer", 1, 200)}},
+    "business_break_even": {"required": ["price", "variable_cost", "fixed_cost"], "properties": {"price": ("string", 1, 15), "variable_cost": ("string", 1, 15), "fixed_cost": ("string", 1, 15)}},
     "write_code": {"required": ["task"], "properties": {"task": ("string", 1, 4000), "language": ("string", 1, 40), "output_path": ("string", 0, 1024), "overwrite": ("boolean",)}},
     "set_owner_name": {"required": ["name"], "properties": {"name": ("string", 1, 160)}},
     "owner_name": {"required": [], "properties": {}},

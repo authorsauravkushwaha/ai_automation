@@ -57,7 +57,7 @@ BLOCKED_WORKSPACE_PATTERNS = {
 BLOCKED_PATCH_SUFFIXES = {".exe", ".dll", ".so", ".dylib", ".bat", ".cmd", ".ps1", ".pfx", ".pem", ".key"}
 ALLOWED_SOURCE_SUFFIXES = {
     ".py", ".pyi", ".toml", ".json", ".yaml", ".yml", ".md", ".txt", ".ini", ".cfg",
-    ".js", ".ts", ".tsx", ".jsx", ".css", ".html", ".sql", ".rs", ".go", ".c", ".cpp", ".h",
+    ".js", ".ts", ".tsx", ".jsx", ".vue", ".css", ".html", ".sql", ".rs", ".go", ".c", ".cpp", ".h",
 }
 MAX_PATCH_BYTES = 200_000
 MAX_OUTPUT_CHARS = 16_000

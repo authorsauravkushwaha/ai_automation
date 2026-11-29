@@ -66,6 +66,9 @@ def build_parser() -> argparse.ArgumentParser:
     ask = commands.add_parser("ask", help="Process one typed request")
     ask.add_argument("request", nargs="+", help="Natural-language or structured request")
 
+    goal = commands.add_parser("goal", help="Plan and carry out a bounded agent goal under existing approval controls")
+    goal.add_argument("request", nargs="+", help="Goal for the local agent")
+
     listen = commands.add_parser("listen", help="Record and process one voice request")
     listen.add_argument("--duration", type=float, default=5.0, help="Seconds to record (0.5..30)")
 
@@ -276,6 +279,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "ask":
             return emit_with_approvals(
                 assistant, assistant.process_text(" ".join(args.request)), speak=speak, wait_for_speech=True, speech_required=args.speak
+            )
+        if args.command == "goal":
+            return emit_with_approvals(
+                assistant, assistant.process_text("agent: " + " ".join(args.request)), speak=speak, wait_for_speech=True, speech_required=args.speak
             )
         if args.command == "listen":
             voice, response = assistant.process_voice(args.duration)

@@ -23,6 +23,7 @@ POLICY = {
     "fetch_webpage": PermissionLevel.SAFE,
     "list_installed_apps": PermissionLevel.SAFE,
     "write_code": PermissionLevel.SAFE,
+    "business_break_even": PermissionLevel.SAFE,
     "set_owner_name": PermissionLevel.SAFE,
     "owner_name": PermissionLevel.SAFE,
     "code_inspect": PermissionLevel.SAFE,

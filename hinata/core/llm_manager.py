@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import threading
 import time
 import urllib.error
@@ -331,17 +332,23 @@ class LLMManager:
 
         raw_models: list[dict[str, Any]] | None
         models: list[str] | None
-        try:
-            tags_payload = self._request("/api/tags", timeout=3)
-            raw_list = tags_payload.get("models")
-            raw_models = [m for m in raw_list if isinstance(m, dict)] if isinstance(raw_list, list) else []
-            models = self._model_names(tags_payload)
-        except OllamaError as exc:
-            # The chat endpoint is the final authority: a partially implemented or
-            # still-starting server may reject /api/tags while serving /api/chat.
-            LOGGER.debug("Ollama /api/tags probe failed: %s", exc)
-            raw_models = None
-            models = None
+        fresh_entries = report.get("model_entries") if connect and report.get("service_ready") else None
+        if isinstance(fresh_entries, list):
+            # ensure_connected has just fetched /api/tags; do not fetch it twice.
+            # No cross-request cache: model removals and digest changes remain visible.
+            raw_models = [m for m in fresh_entries if isinstance(m, dict)]
+            models = self._model_names({"models": raw_models})
+        else:
+            try:
+                tags_payload = self._request("/api/tags", timeout=3)
+                raw_list = tags_payload.get("models")
+                raw_models = [m for m in raw_list if isinstance(m, dict)] if isinstance(raw_list, list) else []
+                models = self._model_names(tags_payload)
+            except OllamaError as exc:
+                # The chat endpoint is the final authority when probing fails.
+                LOGGER.debug("Ollama /api/tags probe failed: %s", exc)
+                raw_models = None
+                models = None
 
         if models is not None and not models:
             raise ModelUnavailableError(
@@ -591,8 +598,10 @@ class LLMManager:
             selected |= groups["web"] | groups["knowledge"]
         if any(w in text for w in ("app", "open", "launch", "close", "installed", "start")):
             selected |= groups["apps"]
-        if any(w in text for w in ("code", "program", "script", "function", "class", "python", "javascript", "java", "rust", "c++", "html")):
+        if any(w in text for w in ("code", "program", "script", "function", "class", "python", "javascript", "java", "rust", "c++", "html", "website", "web app", "typescript", "kotlin", "ruby", "vue")):
             selected |= groups["coding"]
+        if "break-even" in text or "break even" in text:
+            selected.add("business_break_even")
         if any(w in text for w in ("file", "folder", "directory", "document", "read", "write")):
             selected |= groups["files"]
         if any(w in text for w in ("remember", "memory", "preference", "name")):
@@ -600,14 +609,14 @@ class LLMManager:
         if any(w in text for w in ("system", "computer", "hardware", "volume", "process")):
             selected |= groups["system"]
         # Conversational requests need no tool catalog; action-style queries receive at most 14 schemas.
-        action_terms = ("open ", "launch ", "search ", "google ", "fetch ", "write ", "program ", "script ", "create ", "read ", "list ", "close ", "find ", "run ", "inspect ", "analyze ")
+        action_terms = ("open ", "launch ", "search ", "google ", "fetch ", "write ", "program ", "script ", "create ", "read ", "list ", "close ", "find ", "run ", "inspect ", "analyze ", "build ", "develop ", "calculate ", "agent:")
         if not any(term in text for term in action_terms):
             return {}
         matched_names = [name for name in schemas if name in selected]
         return {name: schemas[name] for name in matched_names[:14]}
 
     def _completion_budget(self, text: str, role: str) -> int:
-        if role == "coder" or any(word in text.lower() for word in ("write code", "program in", "implement", "generate code")):
+        if role == "coder" or any(word in text.lower() for word in ("write code", "program in", "implement", "generate code", "build a website", "develop a website", "resume", "résumé")):
             return max(1536, min(3072, self.config.max_tokens * 6))
         if any(word in text.lower() for word in ("search", "research", "explain", "compare", "everything", "from start")):
             return max(900, min(1536, self.config.max_tokens * 3))
@@ -630,6 +639,13 @@ class LLMManager:
     ) -> str:
         preference_text = "; ".join(f"{row['key']}={row['value']}" for row in preferences[:20])
         relevant_schemas = self._schemas_for_query(user_text, schemas)
+        business_guidance = ""
+        if re.search(r"\b(business|earn|income|profit|revenue|money|startup|entrepreneur|pricing|customers|sales)\b", user_text, re.I):
+            business_guidance = ("For business coaching, ask about the user's skills, location, time, budget and goals when essential. "
+                "Give practical lawful options, customer validation steps, acquisition channels, startup costs and unit economics, "
+                "then a small actionable plan. Label examples and assumptions; do not promise income or invent market data. "
+                "Identify risks and suggest qualified local tax, legal or financial advice when appropriate. "
+                "Never spend, invest, contact people or publish without the normal authorization.")
         base_system = f"""You are HINATA, a local-first personal assistant running on the owner's Windows laptop.
 Use this response style: {personality_instruction}
 Be honest about uncertainty; never claim an action succeeded before tool verification.
@@ -642,9 +658,14 @@ Select one of these forms:
 Relevant tools and exact argument rules: {json.dumps(relevant_schemas, separators=(',', ':'))}
 Plans are bounded, dependency-validated graphs and require owner approval or an approved low-risk autonomy policy before steps run.
 Rules:
+- {business_guidance}
+- For break-even calculations use business_break_even only if price, variable cost per unit and fixed cost per period were all provided; never guess amounts.
+- When the request begins with "agent:", treat the rest as an owner goal. Propose a bounded plan using only listed tools and exact arguments, or ask a specific clarification if necessary. Never claim the goal is already completed. A plan can contain one step, but tools requiring individual approval must be proposed as a single tool, not in a plan. Do not invent missing paths or facts.
 - Use a tool only when the user requests an action it can actually perform.
 - Never invent tools, arguments, paths, command lines, or action results.
 - Use clarify if a path, application, or other required detail is ambiguous.
+- For software and website requests, act as a careful engineer: clarify essential requirements, propose practical architecture, accessibility and security, and distinguish untested code from verified results. Use build_project only with a specified destination; do not claim deployment.
+- For resumes or CVs, use only facts supplied by the user. Ask for missing experience, education and target role; never invent employers, dates, qualifications or metrics. Draft editable, ATS-friendly text, and do not save or share it without a request.
 - For general questions or small talk (such as "Hello") use chat; do not claim to have performed an action.
 - Example: user says "Hello" -> {{"type":"chat","content":"Hello! How can I help you today?"}}
 - When in doubt, answer with type chat rather than guessing a tool.

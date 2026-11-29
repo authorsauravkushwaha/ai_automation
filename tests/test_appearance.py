@@ -181,7 +181,10 @@ class AppearanceTests(unittest.TestCase):
 
     def test_render_is_not_blank(self) -> None:
         image = self.window.grab().toImage()
-        self.assertEqual((image.width(), image.height()), (self.window.width(), self.window.height()))
+        # Qt renders physical pixels; widget geometry is in device-independent pixels.
+        ratio = image.devicePixelRatio()
+        self.assertAlmostEqual(image.width() / ratio, self.window.width(), delta=1)
+        self.assertAlmostEqual(image.height() / ratio, self.window.height(), delta=1)
         colours = {
             image.pixelColor(x, y).name()
             for x in range(0, image.width(), 37)

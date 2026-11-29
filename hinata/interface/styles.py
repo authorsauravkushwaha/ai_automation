@@ -34,6 +34,28 @@ QFrame#header {
     border: 1px solid rgba(92, 180, 226, 0.38);
     border-radius: 14px;
 }
+QFrame#aiSidebar {
+    background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
+        stop: 0 rgba(18, 36, 62, 0.96), stop: 0.55 rgba(10, 21, 42, 0.96),
+        stop: 1 rgba(18, 25, 56, 0.97));
+    border: 1px solid rgba(103, 161, 227, 0.36);
+    border-radius: 15px;
+}
+QLabel#eyebrow { color: #82b6d5; font-size: 10px; font-weight: 700; letter-spacing: 1px; }
+QLabel#sidebarTitle { color: #f3fbff; font-size: 17px; font-weight: 700; }
+QLabel#sidebarCopy { color: #a8bed1; font-size: 12px; }
+QPushButton#quickAction {
+    background: rgba(43, 77, 112, 0.34);
+    border: 1px solid rgba(112, 164, 207, 0.25);
+    border-radius: 9px;
+    text-align: left;
+    padding: 9px 10px;
+    color: #d5ebfa;
+}
+QPushButton#quickAction:hover { background: rgba(65, 119, 160, 0.5); border-color: #70d9f7; }
+QMenu { background: #101c30; color: #e4f2ff; border: 1px solid #416382; padding: 5px; }
+QMenu::item { padding: 8px 24px; border-radius: 5px; }
+QMenu::item:selected { background: #254a6a; }
 QFrame#panel {
     background: rgba(13, 25, 41, 0.80);
     border: 1px solid rgba(78, 140, 182, 0.34);

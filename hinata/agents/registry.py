@@ -249,6 +249,7 @@ def default_agent_manifests() -> tuple[AgentManifest, ...]:
             model_role="chat",
             allowed_tools=frozenset(
                 {
+                    "business_break_even",
                     "web_search",
                     "fetch_webpage",
                     "list_installed_apps",

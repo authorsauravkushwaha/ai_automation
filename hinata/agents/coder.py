@@ -61,6 +61,7 @@ LANGUAGE_SPECS: tuple[LanguageSpec, ...] = (
     LanguageSpec("assembly", "Assembly", "asm", ".asm", ";"),
     LanguageSpec("jsx", "React JSX", "jsx", ".jsx", "//"),
     LanguageSpec("tsx", "React TypeScript", "tsx", ".tsx", "//"),
+    LanguageSpec("vue", "Vue single-file component", "vue", ".vue", "<!--"),
     LanguageSpec("solidity", "Solidity", "solidity", ".sol", "//"),
 )
 
@@ -96,6 +97,8 @@ LANGUAGE_ALIASES: dict[str, str] = {
     "asm": "assembly",
     "x86": "assembly",
     "react": "jsx",
+    "vuejs": "vue",
+    "vue.js": "vue",
     "mysql": "sql",
     "postgresql": "sql",
     "postgres": "sql",
@@ -180,7 +183,10 @@ class PolyglotCoder:
                 f"well-structured {spec.display_name} code fulfilling the user's request.\n"
                 f"Return the complete runnable {spec.display_name} source inside a single ```{spec.fence_tag} ... ``` block, "
                 f"followed by a concise 1-3 sentence explanation of how to run or use it. "
-                f"Do not truncate functions or leave placeholder TODO stubs."
+                f"Do not truncate functions or leave placeholder TODO stubs. "
+                "For web pages use semantic accessible HTML, responsive styling, and safe input handling. "
+                "For resumes and CVs never invent personal details, employers, dates, or achievements; "
+                "clearly mark missing information for the user to supply. Do not claim code was tested."
             )
             keep_alive = getattr(getattr(self.llm, "config", None), "keep_alive", "5m")
             previous_code = ""
@@ -353,6 +359,9 @@ class PolyglotCoder:
                 f"    fmt.Println({json.dumps('Running: ' + safe_desc)})\n"
                 "}\n"
             )
+        if lang == "vue":
+            # A valid minimal Vue SFC; it is a starter, not a completed app.
+            return "<template>\n  <main><h1>{{ title }}</h1></main>\n</template>\n\n<script setup>\nconst title = " + json.dumps(safe_desc, ensure_ascii=False) + "\n</script>\n"
         if lang == "html":
             import html as html_mod
 

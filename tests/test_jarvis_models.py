@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+import json
 import tomllib
 import unittest
 from pathlib import Path
@@ -163,6 +164,45 @@ class JarvisStudioTests(unittest.TestCase):
             ProjectArchitectEngine(self.files, workspace).build_project(
                 project_dir="todo_app", specification="overwrite", llm_enabled=False,
             )
+
+    def test_model_project_repairs_failing_tests_once(self) -> None:
+        database = Database(self.root / "repair.db")
+        database.ensure_migrated()
+        workspace = WorkspaceManager(database, [self.root])
+        llm = Mock()
+        llm.chat.return_value = json.dumps({"files": {"app.py": "def value():\n    return 42\n"}})
+        architect = ProjectArchitectEngine(self.files, workspace, llm)
+        architect._synthesize_files = Mock(return_value=({
+            "app.py": "def value():\n    return 0\n",
+            "tests/test_app.py": "import unittest\nfrom app import value\nclass Tests(unittest.TestCase):\n    def test_value(self):\n        self.assertEqual(value(), 42)\n",
+        }, "local_coder:stub"))
+        result = architect.build_project(project_dir="repair", specification="Return 42")
+        self.assertEqual(result["status"], "SUCCESS")
+        self.assertTrue(result["repair"]["applied"])
+        self.assertEqual(result["repair"]["files"], ["app.py"])
+        self.assertEqual(llm.chat.call_count, 1)
+        self.assertEqual(llm.chat.call_args.kwargs["keep_alive"], llm.config.keep_alive)
+        self.assertIn("FAILED", llm.chat.call_args.args[0][0]["content"])
+        self.assertEqual(result["sandbox_verification"]["test_count"], 1)
+
+    def test_repair_rejects_test_edits_and_file_drift(self) -> None:
+        root = self.root / "existing"
+        root.mkdir()
+        (root / "tests").mkdir()
+        original = {"app.py": "x = 1\n", "tests/test_app.py": "assert True\n"}
+        for path, content in original.items():
+            (root / path).write_text(content, encoding="utf-8")
+        llm = Mock()
+        llm.chat.return_value = json.dumps({"files": {"tests/test_app.py": "pass\n"}})
+        architect = ProjectArchitectEngine(self.files, WorkspaceManager(Mock(), [self.root]), llm)
+        result = architect._repair_project(root, "test", original, {})
+        self.assertFalse(result["applied"])
+        self.assertEqual((root / "tests/test_app.py").read_text(), original["tests/test_app.py"])
+        (root / "app.py").write_text("user changes\n")
+        result = architect._repair_project(root, "test", original, {})
+        self.assertFalse(result["applied"])
+        self.assertIn("changed", result["reason"])
+        self.assertEqual(llm.chat.call_count, 1)
 
     def test_missing_or_failing_verification_never_reports_success(self) -> None:
         database = Database(self.root / "lifecycle.db")

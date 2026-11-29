@@ -43,6 +43,7 @@ DEFAULT_MANIFESTS: tuple[ToolManifest, ...] = (
     ToolManifest("scroll_window", "1.0", "Scroll within the active Windows app under the pointer", "ui_focus", "low", "non_idempotent", False, 5.0),
     ToolManifest("fetch_webpage", "1.0", "Fetch a public webpage with SSRF protection and extract readable text", "read_only", "low", "idempotent", True, 12.0),
     ToolManifest("list_installed_apps", "1.0", "Discover installed Windows desktop and Store apps", "read_only", "low", "idempotent", True, 10.0),
+    ToolManifest("business_break_even", "1.0", "Calculate break-even units from price, variable cost per unit and fixed costs per period", "read_only", "low", "idempotent", True, 5.0),
     ToolManifest("write_code", "1.0", "Generate complete polyglot source code; optionally save in permitted roots", "local_write", "low", "idempotent", True, 30.0),
     ToolManifest("set_owner_name", "1.0", "Persist the preferred user name(s)", "local_write", "low", "idempotent", True, 5.0),
     ToolManifest("owner_name", "1.0", "Retrieve configured owner name(s)", "read_only", "low", "idempotent", True, 5.0),

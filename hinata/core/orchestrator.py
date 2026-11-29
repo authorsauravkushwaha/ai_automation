@@ -61,7 +61,7 @@ from hinata.core.observability import TraceRecorder
 from hinata.core.ollama_service import MODEL_MISSING
 from hinata.core.permissions import PermissionLevel, PermissionManager
 from hinata.core.personality import PersonalityManager
-from hinata.core.planner import AUTONOMY_MODES, ExecutionPlan, Planner, PlanningError, PlanNode
+from hinata.core.planner import AUTONOMY_MODES, PLAN_SAFE_TOOLS, ExecutionPlan, Planner, PlanningError, PlanNode
 from hinata.core.providers import HardwareCapabilityService
 from hinata.core.reasoning import (
     ReasoningTrace,
@@ -261,12 +261,17 @@ class Orchestrator:
     ) -> AssistantResponse:
         if not isinstance(text, str) or not text.strip() or len(text.strip()) > 4000:
             return AssistantResponse("Requests must contain 1 to 4000 characters.", False, "invalid")
+        agent_goal = bool(re.match(r"^agent\s*:", text.strip(), re.IGNORECASE))
+        if agent_goal and not re.sub(r"^agent\s*:\s*", "", text.strip(), count=1, flags=re.IGNORECASE).strip():
+            return AssistantResponse("Please provide a goal after 'agent:'.", False, "clarification")
+        if agent_goal and not self.llm_enabled:
+            return AssistantResponse("Agent goals require an enabled local model. No actions were run.", False, "model_unavailable")
         if autonomy_mode is not None and autonomy_mode not in AUTONOMY_MODES:
             return AssistantResponse("Unsupported autonomy mode", False, "invalid")
         if not _compound_child:
             self._stop_requested.clear()
         effective_mode = autonomy_mode or self.autonomy_mode
-        if not _compound_child:
+        if not _compound_child and not agent_goal:
             try:
                 parts = self.parser.parse_multitask(text)
             except ValidationError as exc:
@@ -325,7 +330,7 @@ class Orchestrator:
             )
             self.memory.add_message("user", cleaned, source)
             try:
-                action = self.parser.parse(cleaned)
+                action = None if agent_goal else self.parser.parse(cleaned)
             except ValidationError as exc:
                 response = AssistantResponse(f"Invalid command: {exc}", False, "invalid")
                 self.tracer.update_run(run_id, state="FAILED", summary=response.text, error_code="ERR_VALIDATION")
@@ -352,7 +357,9 @@ class Orchestrator:
                             thinking_result = self.thinking.think(
                                 cleaned,
                                 draft_fn=lambda: draft_reply,
-                                context=self._thinking_context(cleaned),
+                                context=(self._thinking_context(cleaned)
+                                         if self.thinking._should_think(cleaned, "plan", thinking_mode(self.thinking.mode))
+                                         else ThinkingContext()),
                                 budget=budget,
                                 cancel_token=token,
                                 source=source,
@@ -368,6 +375,12 @@ class Orchestrator:
                         self.memory.add_message("assistant", response.text, source)
                         return response
                     kind, payload = self.parser.parse_llm_plan(raw_plan, cleaned)
+                    if agent_goal and kind == "tool" and payload.tool in PLAN_SAFE_TOOLS:
+                        # Safe single-tool proposals use the normal plan lifecycle.
+                        # Higher-impact tools retain their separate confirmation flow.
+                        kind, payload = "plan", {"type": "plan", "objective": cleaned[:240],
+                            "steps": [{"step_id": "step_1", "tool": payload.tool,
+                                       "arguments": payload.arguments}]}
                     if kind == "tool":
                         action = payload
                     elif kind == "plan":
@@ -439,6 +452,10 @@ class Orchestrator:
                     else:
                         state = "CLARIFYING" if kind == "clarify" else "SUCCEEDED"
                         answer_text = str(payload)
+                        if agent_goal and kind == "chat":
+                            kind = "clarify"
+                            state = "CLARIFYING"
+                            answer_text = "No plan was produced and no actions were run. Please clarify the goal or available tools."
                         if (
                             kind == "chat"
                             and thinking_result is not None
@@ -461,6 +478,16 @@ class Orchestrator:
                         return response
                 except (OllamaError, PlanError, PlanningError, ClassifiedError) as exc:
                     self.tracer.record_model_metric(latency_ms=0.0, tokens=0, success=False)
+                    if isinstance(exc, PlanningError) and agent_goal and not self._cancelled(token):
+                        response = AssistantResponse(f"Agent plan rejected: {redact_text(str(exc))}. No actions were run. Rephrase the goal or request a higher-impact action separately for approval.", False, "invalid")
+                        self.tracer.update_run(run_id, state="FAILED", summary=response.text)
+                        self.memory.add_message("assistant", response.text, source)
+                        return response
+                    if isinstance(exc, PlanError) and agent_goal and not self._cancelled(token):
+                        response = AssistantResponse("The model did not produce a valid agent plan. Please rephrase the goal; no actions were run.", False, "clarification")
+                        self.tracer.update_run(run_id, state="CLARIFYING", summary=response.text)
+                        self.memory.add_message("assistant", response.text, source)
+                        return response
                     if isinstance(exc, PlanError) and not self._cancelled(token):
                         # A malformed action/plan must never execute, but ordinary user
                         # questions get one text-only local retry instead of a raw JSON-plan error.
@@ -1367,7 +1394,9 @@ class Orchestrator:
         return self.thinking.think(
             text,
             draft_fn=lambda: draft,
-            context=self._thinking_context(text),
+            context=(self._thinking_context(text)
+                     if self.thinking._should_think(text, "chat", thinking_mode(self.thinking.mode))
+                     else ThinkingContext()),
             budget=budget,
             cancel_token=token,
             source=source,
@@ -1564,6 +1593,15 @@ class Orchestrator:
             return self._handle_web(action, tool, args)
         if tool == "list_installed_apps":
             return self._handle_automation(action, tool, args)
+        if tool == "business_break_even":
+            from hinata.core.business import unit_economics
+            try:
+                data = unit_economics(args["price"], args["variable_cost"], args["fixed_cost"])
+            except ValueError as exc:
+                raise AutomationError(str(exc)) from exc
+            units = data["break_even_units"]
+            conclusion = f"Break-even: {units} unit(s) per period." if units is not None else "No break-even is possible with these inputs: contribution per unit is not positive."
+            return ActionResult(tool, True, f"{conclusion} Contribution per unit: {data['contribution_per_unit']}. {data['note']}", data)
         if tool == "write_code":
             return self._handle_media(action, tool, args)
         if tool == "set_owner_name":
@@ -2470,7 +2508,8 @@ class Orchestrator:
             success = lifecycle == "SUCCESS"
             message = (
                 f"Project lifecycle status: {lifecycle}. Root: {data['project_root']}. "
-                f"Verification evidence: {data.get('sandbox_verification', {})}"
+                f"Verification evidence: {data.get('sandbox_verification', {})}. "
+                f"Repair: {data.get('repair', {'attempted': False})}"
             )
             return ActionResult(tool, success, message, data, status=lifecycle.lower())
         raise AutomationError(f"No executor is registered for {tool}")
