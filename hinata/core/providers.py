@@ -198,24 +198,24 @@ class HardwareCapabilityService:
         if vram_mb >= 4096 and total_ram_gb >= 12.0 and not on_battery:
             return HardwareProfile(
                 profile_name="accelerated",
-                recommended_context_tokens=4096,
-                recommended_max_tokens=768,
+                recommended_context_tokens=8192,
+                recommended_max_tokens=1536,
                 recommended_threads=max(2, min(logical_cpus - 1, 8)),
                 max_concurrent_models=1,
                 gpu_layers=-1,
-                keep_alive="2m",
-                notes="Dedicated GPU VRAM detected; GPU offload enabled with single resident model cap.",
+                keep_alive="10m",
+                notes="Dedicated GPU VRAM detected; full GPU offload and 8K context with single resident model cap.",
             )
         if total_ram_gb >= 8.0 and available_ram_gb >= 3.5 and not on_battery:
             return HardwareProfile(
                 profile_name="balanced",
                 recommended_context_tokens=4096,
-                recommended_max_tokens=512,
+                recommended_max_tokens=768,
                 recommended_threads=max(2, min(logical_cpus // 2 or 2, 6)),
                 max_concurrent_models=1,
                 gpu_layers=0,
-                keep_alive=0,
-                notes="Balanced CPU laptop profile; unloads model after request to conserve RAM.",
+                keep_alive="5m",
+                notes="Balanced multi-core laptop profile; 4K context with warm model retention across turns.",
             )
         return HardwareProfile(
             profile_name="conservative_cpu",

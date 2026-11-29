@@ -79,11 +79,23 @@ def install_components(config: Any = None) -> int:
     spec = ".[" + ",".join(extras) + "]"
     print(f"Installing the missing HINATA components: {spec}", flush=True)
     print("Internet is needed for this step; keep this window open.", flush=True)
-    result = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-e", spec],
-        cwd=ROOT,
-        check=False,
-    )
+    command = [
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--prefer-binary",
+        "--timeout",
+        "120",
+        "--retries",
+        "5",
+        "-e",
+        spec,
+    ]
+    result = subprocess.run(command, cwd=ROOT, check=False)
+    if result.returncode != 0:
+        print("Retrying component installation once...", flush=True)
+        result = subprocess.run(command, cwd=ROOT, check=False)
     if result.returncode != 0:
         return int(result.returncode) or 1
     still_missing = missing_components(config)

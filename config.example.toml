@@ -68,11 +68,11 @@ allowed_online_domains = []
 
 [agentic]
 # Default startup preset: ultra reasoning + low-risk autonomy when no explicit mode is saved.
-# Explicit thinking.mode/autonomy_mode entries (including those below) take precedence.
+# Uncomment autonomy_mode below to override the Ultron startup preset explicitly.
 # Set false to disable the preset entirely; approval/PIN gates are always preserved.
 ultron_enabled = true
 # SUGGEST_ONLY, APPROVAL_EACH_STEP, APPROVED_PLAN, LOW_RISK_AUTONOMY, or OFFLINE_AUTONOMY
-autonomy_mode = "APPROVED_PLAN"
+# autonomy_mode = "APPROVED_PLAN"
 max_plan_steps = 12
 max_iterations = 8
 max_duration_seconds = 180.0
@@ -91,7 +91,8 @@ max_parallel_readonly = 2
 # deep     = balanced plus one bounded second opinion when confidence is low
 # ultra    = deep with a mandatory revision pass and the largest budgets
 enabled = true
-mode = "balanced"
+# Uncomment mode below to override the Ultron startup preset explicitly.
+# mode = "balanced"
 # Cooperative wall-clock deadline and call ceiling. A profile can lower these, never raise them.
 max_seconds = 150.0
 max_model_calls = 7

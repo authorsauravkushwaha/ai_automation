@@ -20,6 +20,8 @@ class CliTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         environment = os.environ.copy()
         environment["HINATA_DATA_DIR"] = str(Path(temporary.name) / "data")
+        # Isolate from any user-edited repo-root config.toml during setup/test runs.
+        environment["HINATA_CONFIG"] = str(Path(temporary.name) / "config.toml")
         return subprocess.run(
             [sys.executable, "-m", "hinata", "--no-llm", "--no-speak", *arguments],
             input=input_text,

@@ -814,6 +814,8 @@ def connect_local_model(assistant: HinataAssistant) -> None:
     state = report.get("state")
     if state == "ready":
         print(f"Local model ready: {report.get('model')}")
+        if hasattr(assistant.llm, "warmup_async"):
+            assistant.llm.warmup_async()
     elif state == "model_missing":
         print(
             f"Ollama is running but {assistant.config.ollama.model} is not downloaded. "

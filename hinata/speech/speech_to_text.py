@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -49,11 +50,12 @@ class SpeechToText:
                     "faster-whisper is not installed. Run: python -m pip install -e \".[speech]\""
                 ) from exc
             try:
+                cpu_threads = max(2, min((os.cpu_count() or 2) // 2, 6))
                 self._model = WhisperModel(
                     self.config.whisper_model,
                     device="cpu",
                     compute_type=self.config.whisper_compute_type,
-                    cpu_threads=2,
+                    cpu_threads=cpu_threads,
                     num_workers=1,
                     local_files_only=not allow_download,
                 )

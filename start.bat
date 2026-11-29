@@ -156,14 +156,22 @@ rem Best effort: make sure the loopback Ollama API answers so the local
 rem AI brain works. Structured commands work even without it.
 rem ----------------------------------------------------------------
 :ensure_ollama
-where ollama.exe >nul 2>&1 || exit /b 0
+set "OLLAMA_EXE="
+where ollama.exe >nul 2>&1 && set "OLLAMA_EXE=ollama.exe"
+if not defined OLLAMA_EXE if exist "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" set "OLLAMA_EXE=%LOCALAPPDATA%\Programs\Ollama\ollama.exe"
+if not defined OLLAMA_EXE if exist "%ProgramFiles%\Ollama\ollama.exe" set "OLLAMA_EXE=%ProgramFiles%\Ollama\ollama.exe"
+if not defined OLLAMA_EXE exit /b 0
 powershell.exe -NoProfile -Command "try { Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2 | Out-Null; exit 0 } catch { exit 1 }" >nul 2>&1
 if not errorlevel 1 exit /b 0
 rem Avoid multiple terminals: check if Ollama process already running before spawning
 tasklist /FI "IMAGENAME eq ollama.exe" 2>nul | find /I "ollama.exe" >nul
 if not errorlevel 1 exit /b 0
 echo Starting the local Ollama service hidden in background...
-powershell.exe -NoProfile -Command "Start-Process -FilePath 'ollama.exe' -ArgumentList 'serve' -WindowStyle Hidden" >nul 2>&1
+set "OLLAMA_HOST=127.0.0.1:11434"
+set "OLLAMA_MAX_LOADED_MODELS=1"
+set "OLLAMA_FLASH_ATTENTION=1"
+set "OLLAMA_KV_CACHE_TYPE=q8_0"
+powershell.exe -NoProfile -Command "Start-Process -FilePath $env:OLLAMA_EXE -ArgumentList 'serve' -WindowStyle Hidden" >nul 2>&1
 for /l %%I in (1,1,30) do (
     timeout /t 1 /nobreak >nul 2>&1
     powershell.exe -NoProfile -Command "try { Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2 | Out-Null; exit 0 } catch { exit 1 }" >nul 2>&1

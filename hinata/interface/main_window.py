@@ -46,6 +46,7 @@ from hinata.speech.voice_pipeline import VoiceResult
 
 class SpeechSignals(QObject):
     state = Signal(str, object)
+    progress = Signal(str)
 
 
 class _MainWindowSlices(QMainWindow):
@@ -67,6 +68,7 @@ class _MainWindowSlices(QMainWindow):
         def _build_input_row(self, *args: Any, **kwargs: Any) -> Any: ...
         def _build_tools(self, *args: Any, **kwargs: Any) -> Any: ...
         def _build_ui(self, *args: Any, **kwargs: Any) -> Any: ...
+        def _update_activity_label(self, *args: Any, **kwargs: Any) -> Any: ...
         def _end_voice_session(self, *args: Any, **kwargs: Any) -> Any: ...
         def _finish_utterance(self, *args: Any, **kwargs: Any) -> Any: ...
         def _handle_confirm_action(self, *args: Any, **kwargs: Any) -> Any: ...
@@ -277,6 +279,9 @@ class WindowChromeMixin(_MainWindowSlices):
         self._browser_retry_query: str | None = None
         self.speech_signals = SpeechSignals()
         self.speech_signals.state.connect(self.update_speech_state)
+        self.speech_signals.progress.connect(self._update_activity_label, Qt.ConnectionType.QueuedConnection)
+        if hasattr(self.assistant, "thinking"):
+            self.assistant.thinking.set_progress_callback(self.speech_signals.progress.emit)
         self.threadpool = QThreadPool(self)
         self.threadpool.setMaxThreadCount(4)
         self.threadpool.setExpiryTimeout(30_000)
@@ -521,10 +526,12 @@ class WindowChromeMixin(_MainWindowSlices):
         if state == "ready":
             model = str(report.get("model") or self.assistant.config.ollama.model)
             self.connection_badge.setText("●  LOCAL ONLY")
-            self.model_label.setText(
-                f"Model: {model}  •  CPU profile  •  STT: {self.assistant.config.speech.stt_backend}"
-            )
+            tuning = self.assistant.llm._resolve_runtime_tuning() if hasattr(self.assistant.llm, "_resolve_runtime_tuning") else {}
+            profile_label = str(tuning.get("profile_name") or self.assistant.config.ollama.hardware_profile)
+            self.model_label.setText(f"Model: {model}  •  {profile_label}  •  STT: {self.assistant.config.speech.stt_backend}")
             self.statusBar().showMessage("Local Ollama connected", 4000)
+            if hasattr(self.assistant.llm, "warmup_async"):
+                self.assistant.llm.warmup_async()
             return
         if state == "model_missing":
             self.connection_badge.setText("●  MODEL MISSING")
@@ -635,6 +642,8 @@ class WindowChromeMixin(_MainWindowSlices):
             event.ignore()
             return
         self._end_voice_session()
+        if hasattr(self.assistant, "thinking"):
+            self.assistant.thinking.set_progress_callback(None)
         if self.assistant.microphone.recording:
             self.assistant.microphone.cancel()
         self.assistant.tts.stop()
@@ -1037,6 +1046,10 @@ class SpeechAndTaskMixin(_MainWindowSlices):
         self.speaking_pill.set_active(state == "speaking", "#78bcef")
         if state == "error" and error:
             self.statusBar().showMessage(f"Speech output error: {error}", 8000)
+
+    def _update_activity_label(self, stage_label: str) -> None:
+        if self.pending_tasks and stage_label:
+            self.activity_label.setText(stage_label)
 
     def emergency_stop(self) -> None:
         self._stop_generation += 1
