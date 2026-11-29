@@ -147,6 +147,34 @@ This deterministic command needs no model or paid API. It creates local applicat
 data in HINATA's configured data directory. For the desktop, speech and model-backed
 features, follow the Windows setup below.
 
+## Use HINATA in a browser
+
+HINATA is a desktop app, not a website — opening a random `127.0.0.1` port in a
+browser shows `ERR_CONNECTION_REFUSED` because nothing serves HTTP there. If you
+prefer a browser tab over the Qt window, start the built-in local web interface:
+
+```text
+python -m hinata web            # serves http://127.0.0.1:8765/
+python -m hinata web --open     # also opens your default browser
+python -m hinata --no-llm web   # deterministic tools only, no model needed
+```
+
+The web UI uses the exact same assistant core as the desktop: structured
+commands, local-model chat, thinking modes, memory, and the same approval and
+PIN gates (approvals resume the precise action the server proposed; the browser
+never supplies tool arguments). It is stdlib-only and loopback-first:
+
+- Binds to `127.0.0.1` by default. `--host` with any other address is an explicit
+  exposure and prints a warning.
+- Every API call requires the per-run session token embedded in the served page,
+  and no CORS headers are sent, so foreign websites can neither read nor forge
+  requests.
+- The `Host` header must be loopback or explicitly allowed via `--allow-host`
+  (repeatable; `'*'` disables the check). This blocks DNS-rebinding attacks
+  against the loopback server. Use it when a reverse proxy or sandbox preview
+  forwards a different hostname.
+- If the port is already in use, pick another with `--port`.
+
 ## Security and project status
 
 - Normal use is **local-first, not an operating-system network boundary**. The
