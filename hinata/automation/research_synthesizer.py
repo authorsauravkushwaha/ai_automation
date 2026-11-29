@@ -102,11 +102,13 @@ class ResearchSynthesizer:
                     "If sources conflict, say so. Distinguish verified facts from unknowns. Be concise but complete.\n\n"
                     f"Topic: {topic}\n\nSources:\n{sources_block}"
                 )
+                keep_alive = getattr(getattr(self.llm, "config", None), "keep_alive", "5m")
                 answer = str(
                     self.llm.chat(
                         [{"role": "user", "content": prompt}],
                         "You synthesize research from verified sources with citations.",
                         connect=True, pull_missing=False, num_predict=1200, role="chat",
+                        keep_alive=keep_alive,
                     )
                 ).strip()
             except Exception as exc:
@@ -134,8 +136,11 @@ class ResearchSynthesizer:
         return result
 
     def compare_topics(self, topic_a: str, topic_b: str) -> dict[str, Any]:
-        a = self.deep_research(topic_a, max_results_per_query=4, max_sources=8)
-        b = self.deep_research(topic_b, max_results_per_query=4, max_sources=8)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            fut_a = pool.submit(self.deep_research, topic_a, max_results_per_query=4, max_sources=8)
+            fut_b = pool.submit(self.deep_research, topic_b, max_results_per_query=4, max_sources=8)
+            a = fut_a.result()
+            b = fut_b.result()
         # Synthesize comparison if LLM available
         comparison = ""
         comparison_error = ""
@@ -152,8 +157,13 @@ class ResearchSynthesizer:
                         for i, r in enumerate(b["raw_results"][:6], 1)
                     )
                 )
+                keep_alive = getattr(getattr(self.llm, "config", None), "keep_alive", "5m")
                 comparison = str(
-                    self.llm.chat([{"role": "user", "content": prompt}], "You compare two topics fairly with citations.")
+                    self.llm.chat(
+                        [{"role": "user", "content": prompt}],
+                        "You compare two topics fairly with citations.",
+                        keep_alive=keep_alive,
+                    )
                 ).strip()
             except Exception as exc:
                 comparison_error = _redacted_error(exc)
@@ -178,10 +188,12 @@ class ResearchSynthesizer:
         summary_error = ""
         if self.llm and _llm_enabled(self.llm):
             try:
+                keep_alive = getattr(getattr(self.llm, "config", None), "keep_alive", "5m")
                 summary = str(
                     self.llm.chat(
                         [{"role": "user", "content": f"Summarize this webpage concisely with key bullet points:\n\nTitle: {data.get('title','')}\nURL: {url}\n\nContent:\n{content[:6000]}"}],
                         "You summarize webpages into clear bullets.",
+                        keep_alive=keep_alive,
                     )
                 ).strip()
             except Exception as exc:

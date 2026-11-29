@@ -87,6 +87,9 @@ class LLMManager:
         self._resolved_model: str | None = None
         self._last_model_identity: str = ""
         self._fallback_events: list[dict[str, Any]] = []
+        self._runtime_tuning: dict[str, Any] | None = None
+        self._warmup_lock = threading.Lock()
+        self._warmed_models: set[str] = set()
         self.circuit_breaker = CircuitBreaker(failure_threshold=4, recovery_seconds=20.0)
         self.router = ModelRouter(
             config.model,
@@ -100,6 +103,141 @@ class LLMManager:
             allow_fallback=bool(config.allow_model_fallback and not config.strict_model_pin),
         )
         self.context_manager = ContextManager(config.context_tokens, config.max_tokens)
+
+    def _resolve_runtime_tuning(self) -> dict[str, Any]:
+        """Compute and cache effective Ollama runtime options from hardware_profile.
+
+        Leaves ``self.config`` untouched (preserving conservative defaults and owner
+        settings) while unlocking full CPU threads, GPU offload, batch prefill, and
+        larger context windows on capable machines when ``hardware_profile`` is
+        ``auto``, ``balanced``, ``accelerated``, or ``lenovo_loq_i5``.
+        """
+        if self._runtime_tuning is not None:
+            return self._runtime_tuning
+        cfg = self.config
+        threads = int(cfg.threads)
+        ctx = int(cfg.context_tokens)
+        max_tok = int(cfg.max_tokens)
+        gpu_layers: int | None = None
+        batch_size: int | None = None
+        profile_name = cfg.hardware_profile
+
+        if profile_name == "conservative_cpu":
+            gpu_layers = 0
+            batch_size = 128
+        else:
+            try:
+                from hinata.core.providers import HardwareCapabilityService
+
+                hw = HardwareCapabilityService().detect()
+                rec = hw.get("recommended_profile") or {}
+                rec_name = str(rec.get("profile_name") or "conservative_cpu")
+                rec_threads = int(rec.get("recommended_threads") or threads)
+                rec_ctx = int(rec.get("recommended_context_tokens") or ctx)
+                rec_max_tok = int(rec.get("recommended_max_tokens") or max_tok)
+                rec_gpu = int(rec.get("gpu_layers") or 0)
+            except Exception:
+                rec_name = "conservative_cpu"
+                rec_threads = threads
+                rec_ctx = ctx
+                rec_max_tok = max_tok
+                rec_gpu = 0
+
+            if profile_name == "auto":
+                profile_name = rec_name
+                threads = max(threads, rec_threads)
+                ctx = max(ctx, rec_ctx)
+                max_tok = max(max_tok, rec_max_tok)
+                if rec_gpu != 0:
+                    gpu_layers = rec_gpu
+                    batch_size = 512
+                elif rec_name == "balanced":
+                    batch_size = 256
+            elif profile_name == "balanced":
+                threads = max(threads, rec_threads, 4)
+                ctx = max(ctx, 4096)
+                max_tok = max(max_tok, 768)
+                batch_size = 256
+            elif profile_name in {"accelerated", "lenovo_loq_i5"}:
+                threads = max(threads, rec_threads, 4)
+                ctx = max(ctx, rec_ctx, 4096)
+                max_tok = max(max_tok, rec_max_tok, 1024)
+                if rec_gpu != 0:
+                    gpu_layers = rec_gpu
+                batch_size = 512
+
+        # Keep ContextManager synchronized with effective context window.
+        self.context_manager.max_context_tokens = max(self.context_manager.max_context_tokens, ctx)
+        self._runtime_tuning = {
+            "profile_name": profile_name,
+            "threads": threads,
+            "context_tokens": ctx,
+            "max_tokens": max_tok,
+            "gpu_layers": gpu_layers,
+            "batch_size": batch_size,
+        }
+        return self._runtime_tuning
+
+    def _build_options(self, *, num_predict: int | None = None) -> dict[str, Any]:
+        tuning = self._resolve_runtime_tuning()
+        options: dict[str, Any] = {
+            "temperature": self.config.temperature,
+            "num_predict": self.config.max_tokens if num_predict is None else num_predict,
+            "num_ctx": tuning["context_tokens"],
+            "num_thread": tuning["threads"],
+        }
+        if tuning["batch_size"] is not None:
+            options["num_batch"] = tuning["batch_size"]
+        if tuning["gpu_layers"] is not None:
+            options["num_gpu"] = tuning["gpu_layers"]
+        return options
+
+    @staticmethod
+    def _is_reasoning_model(model_name: str) -> bool:
+        lowered = model_name.lower()
+        return any(tag in lowered for tag in ("deepseek-r1", "qwq", "r1:"))
+
+    def warmup(self, *, role: str = "chat") -> bool:
+        """Pre-load the active model into RAM/VRAM so the first reply has zero cold-load delay."""
+        if not self.config.enabled or str(self.config.keep_alive) in {"0", "0s"}:
+            return False
+        try:
+            model, _ = self._prepare_model(connect=True, pull_missing=False, role=role)
+        except OllamaError:
+            return False
+        with self._warmup_lock:
+            if model in self._warmed_models:
+                return True
+        try:
+            self._request(
+                "/api/generate",
+                {
+                    "model": model,
+                    "prompt": "",
+                    "stream": False,
+                    "keep_alive": self.config.keep_alive,
+                    "options": self._build_options(num_predict=1),
+                },
+                timeout=min(30.0, float(self.config.timeout_seconds)),
+            )
+            with self._warmup_lock:
+                self._warmed_models.add(model)
+            return True
+        except OllamaError as exc:
+            LOGGER.debug("Model warmup skipped for %s: %s", model, exc)
+            return False
+
+    def warmup_async(self, *, role: str = "chat") -> None:
+        """Fire-and-forget background warmup; never blocks UI or CLI startup."""
+        if not self.config.enabled or str(self.config.keep_alive) in {"0", "0s"}:
+            return
+        thread = threading.Thread(
+            target=self.warmup,
+            kwargs={"role": role},
+            name="hinata-model-warmup",
+            daemon=True,
+        )
+        thread.start()
 
     # ------------------------------------------------------------- connection
     @property
@@ -457,14 +595,9 @@ class LLMManager:
                 "stream": False,
                 "keep_alive": keep_alive,  # Release model RAM when the response is complete.
                 "messages": [{"role": "system", "content": system}, *messages],
-                "options": {
-                    "temperature": self.config.temperature,
-                    "num_predict": self.config.max_tokens if num_predict is None else num_predict,
-                    "num_ctx": self.config.context_tokens,
-                    "num_thread": self.config.threads,
-                },
+                "options": self._build_options(num_predict=num_predict),
             }
-            if format:
+            if format and not (format == "json" and self._is_reasoning_model(model)):
                 payload["format"] = format
             try:
                 result = self._request("/api/chat", payload, timeout=self.config.timeout_seconds)
@@ -512,14 +645,9 @@ class LLMManager:
                 "stream": True,
                 "keep_alive": self.config.keep_alive,
                 "messages": [{"role": "system", "content": system}, *messages],
-                "options": {
-                    "temperature": self.config.temperature,
-                    "num_predict": self.config.max_tokens if num_predict is None else num_predict,
-                    "num_ctx": self.config.context_tokens,
-                    "num_thread": self.config.threads,
-                },
+                "options": self._build_options(num_predict=num_predict),
             }
-            if format:
+            if format and not (format == "json" and self._is_reasoning_model(model)):
                 payload["format"] = format
             budget = CURRENT_BUDGET.get()
             if budget is not None:
@@ -585,42 +713,83 @@ class LLMManager:
         """Keep only tools relevant to this request, shrinking the prompt dramatically."""
         text = user_text.lower()
         groups = {
-            "web": {"web_search", "fetch_webpage"},
+            "web": {
+                "web_search", "browser_search", "fetch_webpage", "summarize_url",
+                "deep_research", "compare_topics", "open_website",
+            },
+            "scrape": {"scrape_tables", "scrape_lists", "monitor_price", "crawl_pages", "scrape_export", "inspect_forms", "web_autofill"},
             "apps": {"open_application", "close_application", "list_installed_apps"},
-            "coding": {"write_code", "code_inspect", "inspect_repository_imports", "build_project", "workspace_list", "workspace_read", "workspace_search"},
-            "files": {"open_file", "open_folder", "list_directory", "search_files", "search_file_content", "read_text_file", "write_text_file", "create_folder"},
+            "coding": {
+                "write_code", "code_inspect", "inspect_repository_imports", "build_project",
+                "workspace_list", "workspace_read", "workspace_search", "workspace_diff",
+                "workspace_propose_patch", "workspace_symbol_index",
+                "run_project_tests", "run_linter", "run_type_checker",
+                "git_status", "git_diff", "git_commit", "code_review", "dependency_audit", "dev_run_tests",
+            },
+            "files": {
+                "open_file", "open_folder", "list_directory", "search_files", "search_file_content",
+                "read_text_file", "write_text_file", "create_folder", "copy_file", "move_file",
+                "compare_files", "archive_files", "analyze_storage", "find_duplicates",
+                "organize_folder", "batch_rename", "convert_file", "clean_temp",
+            },
             "knowledge": {name for name in schemas if name.startswith("knowledge_")},
             "memory": {"memory_search", "remember_preference", "list_preferences"},
-            "system": {"system_info", "hardware_profile", "ai_fleet_profile", "list_processes", "volume"},
+            "comms": {"create_reminder", "list_reminders", "draft_email", "list_drafts", "email_template_info", "broadcast_message"},
+            "cockpit": {
+                "executive_briefing", "list_windows", "focus_window", "snap_window",
+                "read_clipboard", "write_clipboard", "capture_screen", "send_hotkey", "scroll_window",
+            },
+            "system": {
+                "system_info", "hardware_profile", "ai_fleet_profile", "list_processes",
+                "process_search", "volume", "health_check", "network_diag", "backup_create", "quick_cleanup",
+            },
+            "visual": {"generate_image"},
         }
         selected: set[str] = set()
-        if any(w in text for w in ("search", "internet", "web", "google", "website", "url", "fetch")):
+        if any(w in text for w in ("search", "internet", "web", "google", "website", "url", "fetch", "research", "compare", "summarize")):
             selected |= groups["web"] | groups["knowledge"]
+        if any(w in text for w in ("scrape", "table", "price", "crawl", "form", "autofill")):
+            selected |= groups["scrape"]
         if any(w in text for w in ("app", "open", "launch", "close", "installed", "start")):
             selected |= groups["apps"]
-        if any(w in text for w in ("code", "program", "script", "function", "class", "python", "javascript", "java", "rust", "c++", "html", "website", "web app", "typescript", "kotlin", "ruby", "vue")):
+        if any(w in text for w in ("code", "program", "script", "function", "class", "python", "javascript", "java", "rust", "c++", "html", "website", "web app", "typescript", "kotlin", "ruby", "vue", "git", "commit", "diff", "lint", "test", "review", "dependency", "patch")):
             selected |= groups["coding"]
         if "break-even" in text or "break even" in text:
             selected.add("business_break_even")
-        if any(w in text for w in ("file", "folder", "directory", "document", "read", "write")):
+        if any(w in text for w in ("file", "folder", "directory", "document", "read", "write", "duplicate", "storage", "disk", "organize", "rename", "archive", "zip", "copy", "move", "convert")):
             selected |= groups["files"]
         if any(w in text for w in ("remember", "memory", "preference", "name")):
             selected |= groups["memory"]
-        if any(w in text for w in ("system", "computer", "hardware", "volume", "process")):
+        if any(w in text for w in ("remind", "reminder", "email", "mail", "draft", "broadcast", "notify")):
+            selected |= groups["comms"]
+        if any(w in text for w in ("window", "clipboard", "screenshot", "capture screen", "briefing", "hotkey", "snap", "scroll")):
+            selected |= groups["cockpit"]
+        if any(w in text for w in ("system", "computer", "hardware", "volume", "process", "health", "network", "ping", "dns", "backup", "cleanup", "temp")):
             selected |= groups["system"]
+        if any(w in text for w in ("image", "picture", "draw", "render", "poster", "artwork", "wallpaper", "illustration")):
+            selected |= groups["visual"]
         # Conversational requests need no tool catalog; action-style queries receive at most 14 schemas.
-        action_terms = ("open ", "launch ", "search ", "google ", "fetch ", "write ", "program ", "script ", "create ", "read ", "list ", "close ", "find ", "run ", "inspect ", "analyze ", "build ", "develop ", "calculate ", "agent:")
+        action_terms = (
+            "open ", "launch ", "search ", "google ", "fetch ", "write ", "program ", "script ",
+            "create ", "read ", "list ", "close ", "find ", "run ", "inspect ", "analyze ",
+            "build ", "develop ", "calculate ", "agent:", "research ", "compare ", "summarize ",
+            "remind ", "draft ", "check ", "show ", "organize ", "rename ", "backup ", "clean ",
+            "scrape ", "crawl ", "capture ", "screenshot", "git ", "review ", "audit ", "generate ",
+            "draw ", "focus ", "snap ", "copy ", "move ", "convert ", "archive ", "briefing",
+        )
         if not any(term in text for term in action_terms):
             return {}
         matched_names = [name for name in schemas if name in selected]
         return {name: schemas[name] for name in matched_names[:14]}
 
     def _completion_budget(self, text: str, role: str) -> int:
-        if role == "coder" or any(word in text.lower() for word in ("write code", "program in", "implement", "generate code", "build a website", "develop a website", "resume", "résumé")):
-            return max(1536, min(3072, self.config.max_tokens * 6))
-        if any(word in text.lower() for word in ("search", "research", "explain", "compare", "everything", "from start")):
-            return max(900, min(1536, self.config.max_tokens * 3))
-        return max(384, min(768, self.config.max_tokens * 2))
+        base_tokens = max(self.config.max_tokens, int(self._resolve_runtime_tuning()["max_tokens"]))
+        lowered = text.lower()
+        if role == "coder" or any(word in lowered for word in ("write code", "program in", "implement", "generate code", "build a website", "develop a website", "resume", "résumé", "architecture", "refactor")):
+            return max(1536, min(3072, base_tokens * 4))
+        if any(word in lowered for word in ("search", "research", "explain", "compare", "everything", "from start", "step by step", "analyze", "guide", "tutorial")):
+            return max(900, min(2048, base_tokens * 2))
+        return max(384, min(1024, base_tokens * 2))
 
     def complete(
         self,
@@ -637,6 +806,8 @@ class LLMManager:
         observations: list[StructuredObservation] | None = None,
         cancel_token: CancellationToken | None = None,
     ) -> str:
+        # Ensure ContextManager reflects hardware-tuned context capacity before assembly.
+        self._resolve_runtime_tuning()
         preference_text = "; ".join(f"{row['key']}={row['value']}" for row in preferences[:20])
         relevant_schemas = self._schemas_for_query(user_text, schemas)
         business_guidance = ""
@@ -646,25 +817,38 @@ class LLMManager:
                 "then a small actionable plan. Label examples and assumptions; do not promise income or invent market data. "
                 "Identify risks and suggest qualified local tax, legal or financial advice when appropriate. "
                 "Never spend, invest, contact people or publish without the normal authorization.")
+        is_agent_goal = user_text.lstrip().lower().startswith("agent:")
+        if relevant_schemas or is_agent_goal:
+            tools_block = (
+                '{"type":"tool","tool":"TOOL_NAME","arguments":{}}\n'
+                '{"type":"plan","objective":"desired result","steps":[{"step_id":"step_1","tool":"TOOL_NAME","arguments":{},"depends_on":[]}]}\n'
+                '{"type":"chat","content":"helpful response"}\n'
+                '{"type":"clarify","content":"one specific question"}\n'
+                f"Relevant tools and exact argument rules: {json.dumps(relevant_schemas, separators=(',', ':'))}\n"
+                "Plans are bounded, dependency-validated graphs and require owner approval or an approved low-risk autonomy policy before steps run.\n"
+                "Rules:\n"
+                f"- {business_guidance}\n"
+                "- For break-even calculations use business_break_even only if price, variable cost per unit and fixed cost per period were all provided; never guess amounts.\n"
+                '- When the request begins with "agent:", treat the rest as an owner goal. Propose a bounded plan using only listed tools and exact arguments, or ask a specific clarification if necessary. Never claim the goal is already completed. A plan can contain one step, but tools requiring individual approval must be proposed as a single tool, not in a plan. Do not invent missing paths or facts.\n'
+                "- Use a tool only when the user requests an action it can actually perform.\n"
+                "- Never invent tools, arguments, paths, command lines, or action results.\n"
+                "- Use clarify if a path, application, or other required detail is ambiguous.\n"
+            )
+        else:
+            # Compact conversational prompt: avoids ~200 tokens of unused tool/plan schema overhead for faster TTFT.
+            tools_block = (
+                '{"type":"chat","content":"helpful response"}\n'
+                '{"type":"clarify","content":"one specific question"}\n'
+                "Rules:\n"
+                + (f"- {business_guidance}\n" if business_guidance else "")
+                + "- Give a direct, accurate, well-structured answer with concrete examples when helpful; stay concise on simple questions.\n"
+            )
         base_system = f"""You are HINATA, a local-first personal assistant running on the owner's Windows laptop.
 Use this response style: {personality_instruction}
 Be honest about uncertainty; never claim an action succeeded before tool verification.
 Return ONE compact JSON object. For chat replies, answer naturally and completely; do not apply a word limit.
 Select one of these forms:
-{{"type":"tool","tool":"TOOL_NAME","arguments":{{}}}}
-{{"type":"plan","objective":"desired result","steps":[{{"step_id":"step_1","tool":"TOOL_NAME","arguments":{{}},"depends_on":[]}}]}}
-{{"type":"chat","content":"helpful response"}}
-{{"type":"clarify","content":"one specific question"}}
-Relevant tools and exact argument rules: {json.dumps(relevant_schemas, separators=(',', ':'))}
-Plans are bounded, dependency-validated graphs and require owner approval or an approved low-risk autonomy policy before steps run.
-Rules:
-- {business_guidance}
-- For break-even calculations use business_break_even only if price, variable cost per unit and fixed cost per period were all provided; never guess amounts.
-- When the request begins with "agent:", treat the rest as an owner goal. Propose a bounded plan using only listed tools and exact arguments, or ask a specific clarification if necessary. Never claim the goal is already completed. A plan can contain one step, but tools requiring individual approval must be proposed as a single tool, not in a plan. Do not invent missing paths or facts.
-- Use a tool only when the user requests an action it can actually perform.
-- Never invent tools, arguments, paths, command lines, or action results.
-- Use clarify if a path, application, or other required detail is ambiguous.
-- For software and website requests, act as a careful engineer: clarify essential requirements, propose practical architecture, accessibility and security, and distinguish untested code from verified results. Use build_project only with a specified destination; do not claim deployment.
+{tools_block}- For software and website requests, act as a careful engineer: clarify essential requirements, propose practical architecture, accessibility and security, and distinguish untested code from verified results. Use build_project only with a specified destination; do not claim deployment.
 - For resumes or CVs, use only facts supplied by the user. Ask for missing experience, education and target role; never invent employers, dates, qualifications or metrics. Draft editable, ATS-friendly text, and do not save or share it without a request.
 - For general questions or small talk (such as "Hello") use chat; do not claim to have performed an action.
 - Example: user says "Hello" -> {{"type":"chat","content":"Hello! How can I help you today?"}}
@@ -681,11 +865,8 @@ Rules:
         )
         if context_audit["overflow"]:
             raise OllamaError("Request and tool instructions exceed the configured context budget; shorten the request or increase context_tokens.")
-        # Reasoning models (e.g. deepseek-r1, qwq) often fail HTTP 400 or break <think>
-        # chains when forced into strict Ollama `format="json"` grammar; parse_llm_plan
-        # extracts the JSON payload after stripping <think>...</think> blocks.
         active_role_model = (self.router.model_for_role(role) or "").lower()
-        use_json_format = not any(tag in active_role_model for tag in ("deepseek-r1", "qwq", "r1:"))
+        use_json_format = not self._is_reasoning_model(active_role_model)
         try:
             raw_reply = self.chat(
                 messages,

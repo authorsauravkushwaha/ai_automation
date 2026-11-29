@@ -63,11 +63,12 @@ MODES: tuple[str, ...] = ("off", "quick", "balanced", "deep", "ultra")
 DEFAULT_MODE = "balanced"
 
 # Token budgets per stage.  Planning drafts stay short because they are parsed.
+# Compact Recon/Critique caps avoid runaway thinking latency on local hardware.
 _PLAN_DRAFT_TOKENS = 1100
 _ANSWER_DRAFT_TOKENS = 900
 _REVISION_TOKENS = 900
-_CRITIQUE_TOKENS = 520
-_RECON_TOKENS = 260
+_CRITIQUE_TOKENS = 320
+_RECON_TOKENS = 160
 # A revision or second opinion may not grow beyond these multiples of the draft.
 _MAX_REVISION_GROWTH = 2.2
 _MAX_DRAFT_GROWTH = 1.6
@@ -734,6 +735,29 @@ class ThinkingEngine:
         # Owner-configured ceilings; a profile can only lower them, never raise.
         self.max_seconds = None if max_seconds is None else max(5.0, float(max_seconds))
         self.max_model_calls = None if max_model_calls is None else max(1, int(max_model_calls))
+        self._progress_callback: Callable[[str], None] | None = None
+
+    def set_progress_callback(self, callback: Callable[[str], None] | None) -> None:
+        """Register an optional UI/CLI callback for live reasoning stage labels."""
+        self._progress_callback = callback
+
+    def _emit_stage(self, stage: str) -> None:
+        callback = self._progress_callback
+        if callback is None:
+            return
+        labels = {
+            "recon": "Analyzing requirements",
+            "critique": "Self-reviewing draft",
+            "revise": "Refining answer",
+            "second_opinion": "Verifying second opinion",
+            "format_repair": "Checking answer format",
+        }
+        label = labels.get(stage)
+        if label:
+            try:
+                callback(label)
+            except Exception:
+                pass
 
     # ------------------------------------------------------------- public API
     def set_mode(self, mode: str) -> str:
@@ -990,6 +1014,7 @@ class ThinkingEngine:
     ) -> Any:
         """Run one bounded stage, recording time and converting halts to None."""
         started = time.monotonic()
+        self._emit_stage(stage)
         try:
             state.check()
             return fn()
@@ -1025,6 +1050,7 @@ class ThinkingEngine:
         reserved = MODEL_RESERVED.set(self.budget_reserved(state))
         shared = CURRENT_BUDGET.set(state.budget or CURRENT_BUDGET.get())
         deadline = MODEL_DEADLINE.set(state.started + state.max_seconds if state.max_seconds else None)
+        keep_alive = getattr(getattr(self.llm, "config", None), "keep_alive", "5m")
         try:
             return self.llm.chat(
                 [{"role": "user", "content": user}],
@@ -1034,7 +1060,7 @@ class ThinkingEngine:
                 format="json" if json_format else None,
                 num_predict=num_predict,
                 role=role,
-                keep_alive="2m",
+                keep_alive=keep_alive,
                 cancel_token=state.cancel_token,
             )
         finally:

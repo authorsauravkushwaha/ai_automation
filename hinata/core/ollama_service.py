@@ -336,6 +336,8 @@ class OllamaService:
         environment["OLLAMA_HOST"] = _loopback_host(self.config.host)
         environment["OLLAMA_MAX_LOADED_MODELS"] = "1"
         environment["OLLAMA_FLASH_ATTENTION"] = "1"
+        environment.setdefault("OLLAMA_KV_CACHE_TYPE", "q8_0")
+        environment.setdefault("OLLAMA_KEEP_ALIVE", str(self.config.keep_alive))
         creationflags = 0
         startupinfo = None
         if os.name == "nt":  # pragma: no cover - exercised on Windows only

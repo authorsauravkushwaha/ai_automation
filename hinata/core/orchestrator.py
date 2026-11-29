@@ -40,6 +40,7 @@ from hinata.automation.system_info import SystemInfo
 from hinata.automation.web_search import WebSearchEngine
 from hinata.automation.windows_control import WindowsControl
 from hinata.automation.workspace import WorkspaceManager
+from hinata.core.answer_contracts import answer_contract, computed_answer
 from hinata.core.errors import (
     BudgetTracker,
     CancellationRegistry,
@@ -285,9 +286,13 @@ class Orchestrator:
                 return AssistantResponse(f"Invalid compound command: {exc}", False, "invalid")
             parallel_safe = {
                 "web_search", "fetch_webpage", "list_installed_apps", "open_application",
-                "system_info", "hardware_profile", "knowledge_list", "knowledge_search",
-                "knowledge_hybrid_search", "memory_search", "owner_name", "search_files",
-                "search_file_content", "list_directory",
+                "system_info", "hardware_profile", "ai_fleet_profile",
+                "knowledge_list", "knowledge_search", "knowledge_hybrid_search", "knowledge_answer",
+                "memory_search", "owner_name", "search_files", "search_file_content", "list_directory",
+                "health_check", "network_diag", "analyze_storage", "find_duplicates",
+                "git_status", "git_diff", "code_review", "dependency_audit",
+                "list_reminders", "list_drafts", "deep_research", "compare_topics", "summarize_url",
+                "executive_briefing", "list_windows", "list_processes", "process_search",
             }
             parsed = [self.parser.parse(part) for part in parts] if parts else []
             if len(parsed) >= 2 and all(action is not None and action.tool in parallel_safe for action in parsed):
@@ -348,7 +353,22 @@ class Orchestrator:
                 try:
                     self.tracer.update_run(run_id, state="PLANNING")
                     t0 = time.monotonic()
-                    draft_reply = self._model_reply(cleaned, cancel_token=token)
+                    # Zero-LLM fast-path: exact deterministic answer contracts
+                    # (arithmetic, inventory, ordered comparison, literal record/year)
+                    # resolve in < 1 ms with 0 Ollama calls and verified high confidence.
+                    exact_answer: str | None = None
+                    if (
+                        self.thinking_active
+                        and not agent_goal
+                        and thinking_mode(self.thinking.mode).revise
+                    ):
+                        contract = answer_contract(cleaned)
+                        if contract is not None:
+                            exact_answer, _ = computed_answer(cleaned, contract)
+                    if exact_answer is not None:
+                        draft_reply = json.dumps({"type": "chat", "content": exact_answer})
+                    else:
+                        draft_reply = self._model_reply(cleaned, cancel_token=token)
                     # The draft's shape decides which thinking domain applies: a
                     # chat reply is reviewed as prose, a tool/plan reply is
                     # reviewed as strict JSON and stays under planner control.
@@ -1310,6 +1330,35 @@ class Orchestrator:
             data=result.data,
         )
 
+    def _draft_grounding(self, text: str) -> list[dict[str, Any]]:
+        """Retrieve relevant vetted long-term memories & local docs for the first draft."""
+        if len(text.split()) < 4:
+            return []
+        items: list[dict[str, Any]] = []
+        try:
+            for row in self.memory.retrieve_relevant(text, limit=4):
+                content = str(row.get("content", "")).strip()
+                if content:
+                    items.append({
+                        "namespace": str(row.get("namespace", "memory")),
+                        "content": content[:320],
+                    })
+        except Exception:
+            pass
+        if self.knowledge is not None:
+            try:
+                for row in self.knowledge.search(text, limit=2):
+                    snippet = str(row.get("content", "")).strip().replace("\n", " ")
+                    if snippet:
+                        doc_name = Path(str(row.get("path", "doc"))).name
+                        items.append({
+                            "namespace": f"knowledge:{doc_name}",
+                            "content": snippet[:300],
+                        })
+            except Exception:
+                pass
+        return items
+
     def _model_reply(self, text: str, cancel_token: CancellationToken | None = None) -> str:
         """Ask the local model, connecting first and tolerating older adapters."""
         arguments = (
@@ -1319,8 +1368,16 @@ class Orchestrator:
             self.validator.tool_descriptions(),
             self.personality.effective_instruction,
         )
+        retrieved = self._draft_grounding(text)
         try:
-            return self.llm.complete(*arguments, connect=True, pull_missing=self._pull_missing, role=classify_task_model_role(text), cancel_token=cancel_token)
+            return self.llm.complete(
+                *arguments,
+                connect=True,
+                pull_missing=self._pull_missing,
+                role=classify_task_model_role(text),
+                retrieved_memories=retrieved or None,
+                cancel_token=cancel_token,
+            )
         except TypeError:
             return self.llm.complete(*arguments)
 

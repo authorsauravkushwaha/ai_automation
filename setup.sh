@@ -8,8 +8,8 @@ PYTHON="${PYTHON:-python3}"
 if [[ ! -x .venv/bin/python ]]; then
   "$PYTHON" -m venv .venv
 fi
-.venv/bin/python -m pip install --upgrade pip setuptools wheel
-.venv/bin/python -m pip install -e .
+.venv/bin/python -m pip install --prefer-binary --timeout 120 --retries 5 --upgrade pip setuptools wheel
+.venv/bin/python -m pip install --prefer-binary --timeout 120 --retries 5 -e .
 [[ -f config.toml ]] || cp config.example.toml config.toml
 if [[ -t 0 ]]; then
   printf 'What name should HINATA use for you? (optional): '
@@ -20,7 +20,7 @@ if [[ -t 0 ]]; then
 else
   echo "Non-interactive setup: you can set your name later in HINATA Settings."
 fi
-.venv/bin/python scripts/run_tests.py
+QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}" .venv/bin/python scripts/run_tests.py
 .venv/bin/python -m hinata --no-llm ask system info
 cat <<'EOF'
 
