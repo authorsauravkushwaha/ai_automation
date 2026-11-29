@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QRect, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QStyle,
+    QStyleOptionComboBox,
     QVBoxLayout,
     QWidget,
 )
@@ -324,10 +326,11 @@ class WindowChromeMixin(_MainWindowSlices):
         """Keep every profile label readable at the minimum window width.
 
         Qt sizes a combo from the style default rather than from its longest
-        label, so a wider fallback font (the Windows offscreen plugin, high-DPI
-        scaling, a substituted UI font) clips "Jarvis Tactical mode" and the
-        thinking profiles. Widening to the measured labels is font-independent;
-        the 64 px allowance covers the drop-down arrow and the field margins.
+        label, so a wider fallback font (a substituted UI font, high-DPI
+        scaling) clips "Jarvis Tactical mode" and the thinking profiles. The
+        minimum is measured from the labels plus the room this style actually
+        spends on the drop-down arrow and the field margins, so it is
+        font-independent and needs no magic allowance.
         """
         for combo in combos:
             metrics = combo.fontMetrics()
@@ -336,7 +339,14 @@ class WindowChromeMixin(_MainWindowSlices):
                  for index in range(combo.count())),
                 default=0,
             )
-            combo.setMinimumWidth(widest + 64)
+            probe = QStyleOptionComboBox()
+            combo.initStyleOption(probe)
+            probe.rect = QRect(0, 0, 1000, max(combo.sizeHint().height(), 1))
+            field = combo.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox, probe, QStyle.SubControl.SC_ComboBoxEditField, combo
+            )
+            chrome = 1000 - field.width()
+            combo.setMinimumWidth(widest + max(chrome, 0) + 12)
 
     def _build_header(self, outer: QVBoxLayout | QHBoxLayout) -> None:
         """Build one region of the main window into ``outer``."""

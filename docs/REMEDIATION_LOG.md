@@ -255,8 +255,8 @@ names the observable symptom, the fix and the check that proves the fix.
   (`_unprotected_parts` / `_has_blocked_part`); `note.txt:stream`, `CON.txt` and
   trailing-dot names inside the path are still rejected.
 - **Verified:** new `FileManagerTests` cases cover drive, UNC and POSIX anchors and the
-  still-blocked names; 800 tests pass on Linux both with real Qt and with the
-  zero-dependency core (69 of them skipped in the latter).
+  still-blocked names; 801 tests pass on Linux both with real Qt and with the
+  zero-dependency core (70 of them skipped in the latter).
 
 ## D40 — a repair was refused for a project nobody had touched
 - **Found by:** `test_repair_rejects_test_edits_and_file_drift` failing on all four
@@ -278,5 +278,9 @@ names the observable symptom, the fix and the check that proves the fix.
   so with the offscreen runner's wider fallback font `"Advisor mode"` measured 156 px
   inside a 111 px field. The window itself was fine on Linux, where the two fonts agree.
 - **Fix:** `_fit_selector_widths` sets a minimum width from the measured label advances
-  (plus the arrow/field allowance), which is font- and DPI-independent.
-- **Verified:** the same assertion holds at 9, 13 and 16 pt fallback fonts.
+  plus the arrow and field margins this style actually spends (probed, not guessed),
+  which is font- and DPI-independent.
+- **Verified:** the field is the widest label plus 12 px at 9, 13 and 16 pt fallback
+  fonts; a font-independent companion test pins the reserved width on every platform,
+  and the rendered-label assertion is skipped where Qt reports no font database —
+  the same environment limitation `test_appearance` already handles.

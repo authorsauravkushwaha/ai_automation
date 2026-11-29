@@ -319,7 +319,7 @@ Two things worth stating precisely:
 |---|---|
 | `Orchestrator` | 2 353 lines, 30 methods |
 | `Orchestrator._run_tool` | ~~860~~ → **212 lines** (34 handler tests) |
-| ~~`MainWindow`~~ | ~~809~~ → **16 lines**, over 5 slices: chrome 381 / settings 47 / sidebar 64 / responses 198 / speech+tasks 270 |
+| ~~`MainWindow`~~ | ~~809~~ → **16 lines**, over 5 slices: chrome 389 / settings 47 / sidebar 64 / responses 198 / speech+tasks 270 |
 | `IntentParser.parse` | ~~522~~ → **241 lines** + 7 `_parse_<domain>` methods |
 | `Orchestrator.execute_plan` | 346 lines |
 | `Orchestrator.process` | 269 lines |
