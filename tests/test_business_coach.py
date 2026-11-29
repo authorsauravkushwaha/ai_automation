@@ -6,11 +6,11 @@ from unittest.mock import patch
 
 from hinata.agents.coder import PolyglotCoder, resolve_language
 from hinata.automation.file_manager import FileManager
-from hinata.config import SecurityConfig, OllamaConfig
+from hinata.config import OllamaConfig, SecurityConfig
 from hinata.core.business import unit_economics
 from hinata.core.intent_parser import IntentParser
-from hinata.core.llm_manager import LLMManager
 from hinata.core.jarvis_models import classify_task_model_role
+from hinata.core.llm_manager import LLMManager
 from hinata.security.action_validator import ActionValidator
 from tests.helpers import make_assistant
 

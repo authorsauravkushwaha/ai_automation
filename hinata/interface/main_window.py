@@ -52,7 +52,7 @@ class _MainWindowSlices(QMainWindow):
     The slices are mixed into one window, so each already has the others'
     methods and the window's attributes at runtime. Declaring that shared
     surface once here (never resolved at runtime) keeps every slice
-    type-checkable on its own without three copies of the same contract.
+    type-checkable on its own without one copy of the same contract per slice.
     """
 
     if TYPE_CHECKING:  # the composer supplies all of this at runtime
@@ -115,6 +115,7 @@ class _MainWindowSlices(QMainWindow):
         _voice_session: bool
         _voice_timer: QTimer
         activity_label: QLabel
+        ai_sidebar: QFrame
         assistant: HinataAssistant
         browser_retry_button: QPushButton
         connection_badge: QLabel
@@ -137,47 +138,79 @@ class _MainWindowSlices(QMainWindow):
         workers: set[Worker]
 
 
-class WindowChromeMixin(_MainWindowSlices):
-    """One cohesive slice of :class:`MainWindow`.
+class SidebarMixin(_MainWindowSlices):
+    """The ambient "your AI space" panel and the room it needs.
 
-    The window composes these slices; they never instantiate alone.
+    Kept out of :class:`WindowChromeMixin` so neither slice grows back into the
+    whole window: this panel owns its own build, its draft prompts, and the
+    width/height rule that hides it on a small screen.
     """
 
+    def _build_sidebar(self, outer: QHBoxLayout) -> None:
+        """An ambient AI identity and editable starting points, not automatic actions."""
+        self.ai_sidebar = QFrame()
+        self.ai_sidebar.setObjectName("aiSidebar")
+        self.ai_sidebar.setFixedWidth(210)
+        layout = QVBoxLayout(self.ai_sidebar)
+        layout.setContentsMargins(17, 18, 17, 16)
+        layout.setSpacing(10)
+        eyebrow = QLabel("YOUR AI SPACE")
+        eyebrow.setObjectName("eyebrow")
+        layout.addWidget(eyebrow)
+        core = NeuralCore(self.ai_sidebar)
+        core.setAccessibleName("Animated HINATA AI core")
+        layout.addWidget(core)
+        name = QLabel("Hello, I'm Hinata.")
+        name.setObjectName("sidebarTitle")
+        layout.addWidget(name)
+        description = QLabel("Your space to think, build and explore.")
+        description.setObjectName("sidebarCopy")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+        layout.addSpacing(10)
+        label = QLabel("START WITH AN IDEA")
+        label.setObjectName("eyebrow")
+        layout.addWidget(label)
+        for title, draft in (
+            ("↗   Build a website", "agent: build a website for "),
+            ("↗   Create a résumé", "Help me create a resume for "),
+            ("↗   Explore business", "Help me explore a business idea: "),
+        ):
+            button = QPushButton(title)
+            button.setObjectName("quickAction")
+            button.setToolTip("Add a starting prompt to the message box; edit it before sending")
+            button.clicked.connect(lambda checked=False, text=draft: self._draft_prompt(text))
+            layout.addWidget(button)
+        layout.addStretch()
+        privacy = QLabel("LOCAL FIRST  /  YOUR CONTROL")
+        privacy.setObjectName("eyebrow")
+        privacy.setWordWrap(True)
+        layout.addWidget(privacy)
+        outer.addWidget(self.ai_sidebar)
+        self.ai_sidebar.setVisible(self.width() >= 950 and self.height() >= 720)
+
+    def _draft_prompt(self, text: str) -> None:
+        if self.input.text().strip():
+            self.statusBar().showMessage("Clear your current draft before choosing a starting idea.", 5000)
+            self.input.setFocus()
+            return
+        self.input.setText(text)
+        self.input.setFocus()
+        self.input.end(False)
+
+    def resizeEvent(self, event: Any) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "ai_sidebar"):
+            self.ai_sidebar.setVisible(event.size().width() >= 950 and event.size().height() >= 720)
 
 
+class WindowSettingsMixin(_MainWindowSlices):
+    """Restore persisted interface settings and apply the header's selectors.
 
-
-
-
-    def __init__(self, assistant: HinataAssistant) -> None:
-        super().__init__()
-        self.assistant = assistant
-        self.workers: set[Worker] = set()
-        self.pending_tasks = 0
-        self._stop_generation = 0
-        self._voice_session = False
-        self._voice_capturing = False
-        self._voice_resume_at = 0.0
-        self._voice_timer = QTimer(self)
-        self._voice_timer.setInterval(100)
-        self._voice_timer.timeout.connect(self._voice_tick)
-        self.last_response_text = ""
-        self._browser_retry_query: str | None = None
-        self.speech_signals = SpeechSignals()
-        self.speech_signals.state.connect(self.update_speech_state)
-        self.threadpool = QThreadPool(self)
-        self.threadpool.setMaxThreadCount(4)
-        self.threadpool.setExpiryTimeout(30_000)
-        self._load_ui_settings()
-        self.setWindowTitle(f"HINATA {__version__} — Local AI Assistant")
-        self.setMinimumSize(720, 560)
-        self.resize(1120, 760)
-        self._build_ui()
-        # Apply the theme here rather than only in ``run_gui``: a window built
-        # directly (tests, previews, future entry points) must not silently fall
-        # back to unstyled Qt defaults — that made every GUI test assert on a
-        # window the owner never actually sees.
-        self.setStyleSheet(STYLE_SHEET)
+    Building the window and remembering how the owner left it are different
+    concerns; keeping them apart is what stops either slice regrowing into the
+    whole window.
+    """
 
     def change_personality_mode(self, index: int) -> None:
         mode = self.mode_combo.itemData(index)
@@ -218,6 +251,43 @@ class WindowChromeMixin(_MainWindowSlices):
         voice_gender = self.assistant.database.get_setting("ui.voice_gender")
         if voice_gender in {"female", "male", "any"}:
             self.assistant.config.speech.tts_voice_gender = voice_gender
+
+
+class WindowChromeMixin(_MainWindowSlices):
+    """One cohesive slice of :class:`MainWindow`.
+
+    The window composes these slices; they never instantiate alone.
+    """
+
+    def __init__(self, assistant: HinataAssistant) -> None:
+        super().__init__()
+        self.assistant = assistant
+        self.workers: set[Worker] = set()
+        self.pending_tasks = 0
+        self._stop_generation = 0
+        self._voice_session = False
+        self._voice_capturing = False
+        self._voice_resume_at = 0.0
+        self._voice_timer = QTimer(self)
+        self._voice_timer.setInterval(100)
+        self._voice_timer.timeout.connect(self._voice_tick)
+        self.last_response_text = ""
+        self._browser_retry_query: str | None = None
+        self.speech_signals = SpeechSignals()
+        self.speech_signals.state.connect(self.update_speech_state)
+        self.threadpool = QThreadPool(self)
+        self.threadpool.setMaxThreadCount(4)
+        self.threadpool.setExpiryTimeout(30_000)
+        self._load_ui_settings()
+        self.setWindowTitle(f"HINATA {__version__} — Local AI Assistant")
+        self.setMinimumSize(720, 560)
+        self.resize(1120, 760)
+        self._build_ui()
+        # Apply the theme here rather than only in ``run_gui``: a window built
+        # directly (tests, previews, future entry points) must not silently fall
+        # back to unstyled Qt defaults — that made every GUI test assert on a
+        # window the owner never actually sees.
+        self.setStyleSheet(STYLE_SHEET)
 
     def _build_ui(self) -> None:
         # The animated 3D backdrop paints itself; every panel floats on top.
@@ -314,63 +384,6 @@ class WindowChromeMixin(_MainWindowSlices):
         controls.addWidget(self.reconnect_button)
         controls.addStretch()
         outer.addWidget(header)
-
-    def _build_sidebar(self, outer: QHBoxLayout) -> None:
-        """An ambient AI identity and editable starting points, not automatic actions."""
-        self.ai_sidebar = QFrame()
-        self.ai_sidebar.setObjectName("aiSidebar")
-        self.ai_sidebar.setFixedWidth(210)
-        layout = QVBoxLayout(self.ai_sidebar)
-        layout.setContentsMargins(17, 18, 17, 16)
-        layout.setSpacing(10)
-        eyebrow = QLabel("YOUR AI SPACE")
-        eyebrow.setObjectName("eyebrow")
-        layout.addWidget(eyebrow)
-        core = NeuralCore(self.ai_sidebar)
-        core.setAccessibleName("Animated HINATA AI core")
-        layout.addWidget(core)
-        name = QLabel("Hello, I'm Hinata.")
-        name.setObjectName("sidebarTitle")
-        layout.addWidget(name)
-        description = QLabel("Your space to think, build and explore.")
-        description.setObjectName("sidebarCopy")
-        description.setWordWrap(True)
-        layout.addWidget(description)
-        layout.addSpacing(10)
-        label = QLabel("START WITH AN IDEA")
-        label.setObjectName("eyebrow")
-        layout.addWidget(label)
-        for title, draft in (
-            ("↗   Build a website", "agent: build a website for "),
-            ("↗   Create a résumé", "Help me create a resume for "),
-            ("↗   Explore business", "Help me explore a business idea: "),
-        ):
-            button = QPushButton(title)
-            button.setObjectName("quickAction")
-            button.setToolTip("Add a starting prompt to the message box; edit it before sending")
-            button.clicked.connect(lambda checked=False, text=draft: self._draft_prompt(text))
-            layout.addWidget(button)
-        layout.addStretch()
-        privacy = QLabel("LOCAL FIRST  /  YOUR CONTROL")
-        privacy.setObjectName("eyebrow")
-        privacy.setWordWrap(True)
-        layout.addWidget(privacy)
-        outer.addWidget(self.ai_sidebar)
-        self.ai_sidebar.setVisible(self.width() >= 950 and self.height() >= 720)
-
-    def _draft_prompt(self, text: str) -> None:
-        if self.input.text().strip():
-            self.statusBar().showMessage("Clear your current draft before choosing a starting idea.", 5000)
-            self.input.setFocus()
-            return
-        self.input.setText(text)
-        self.input.setFocus()
-        self.input.end(False)
-
-    def resizeEvent(self, event: Any) -> None:
-        super().resizeEvent(event)
-        if hasattr(self, "ai_sidebar"):
-            self.ai_sidebar.setVisible(event.size().width() >= 950 and event.size().height() >= 720)
 
     def _build_conversation(self, outer: QVBoxLayout | QHBoxLayout) -> None:
         """Build one region of the main window into ``outer``."""
@@ -608,9 +621,6 @@ class ResponseHandlingMixin(_MainWindowSlices):
 
     The window composes these slices; they never instantiate alone.
     """
-
-
-
 
 
 
@@ -1078,16 +1088,24 @@ class SpeechAndTaskMixin(_MainWindowSlices):
             QMessageBox.critical(self, "PIN Verification Failed", str(exc))
 
 
-class MainWindow(WindowChromeMixin, ResponseHandlingMixin, SpeechAndTaskMixin):
-    """The HINATA desktop window, assembled from three cohesive slices.
+class MainWindow(
+    WindowChromeMixin,
+    WindowSettingsMixin,
+    SidebarMixin,
+    ResponseHandlingMixin,
+    SpeechAndTaskMixin,
+):
+    """The HINATA desktop window, assembled from five cohesive slices.
 
-    Chrome and layout (``WindowChromeMixin``), assistant responses and the
-    dialogs they raise (``ResponseHandlingMixin``), and speech plus worker
-    orchestration (``SpeechAndTaskMixin``). Splitting it keeps each concern
-    navigable; the window itself only composes them.
+    Chrome and layout (``WindowChromeMixin``), restored settings and the
+    header's mode selectors (``WindowSettingsMixin``), the ambient sidebar
+    (``SidebarMixin``), assistant responses and the dialogs they raise
+    (``ResponseHandlingMixin``), and speech plus worker orchestration
+    (``SpeechAndTaskMixin``). Splitting it keeps each concern navigable; the
+    window itself only composes them.
     """
 
-    # --------------------------------------------------------------- Ollama
+
 def run_gui(assistant: HinataAssistant) -> int:
     instance = QApplication.instance()
     application = instance if isinstance(instance, QApplication) else QApplication(sys.argv)

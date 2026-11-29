@@ -1,6 +1,6 @@
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePath, PureWindowsPath
 
 from hinata.automation.app_control import AutomationError
 from hinata.automation.file_manager import FileManager
@@ -60,6 +60,31 @@ class FileManagerTests(unittest.TestCase):
 
     def test_root_name_resolves(self) -> None:
         self.assertEqual(self.manager.resolve("Documents"), self.allowed.resolve())
+
+    def test_absolute_path_inside_a_root_resolves(self) -> None:
+        """Absolute paths are how the app re-enters resolve() with a known path."""
+        note = self.allowed / "absolute.txt"
+        note.write_text("inside", encoding="utf-8")
+        self.assertEqual(self.manager.resolve(str(note)), note.resolve())
+        self.assertEqual(self.manager.file_digest(str(note))["bytes"], len(b"inside"))
+
+    def test_drive_anchor_is_not_read_as_an_alternate_data_stream(self) -> None:
+        """A Windows drive colon is a separator, not an NTFS stream.
+
+        Checking every part of an absolute path flagged ``C:\\`` itself, so every
+        absolute Windows path — including every temporary-directory path — was
+        rejected as "Reserved device name or alternate data stream blocked".
+        """
+        self.assertFalse(self.manager._has_blocked_part(PureWindowsPath("C:/Users/owner/note.txt")))
+        self.assertFalse(
+            self.manager._has_blocked_part(PureWindowsPath(r"\\server\share\owner\note.txt"))
+        )
+        self.assertFalse(self.manager._has_blocked_part(PurePath("/home/owner/note.txt")))
+        # The same names are still rejected when they are part of the path itself.
+        self.assertTrue(self.manager._has_blocked_part(PureWindowsPath("C:/temp/note.txt:stream")))
+        self.assertTrue(self.manager._has_blocked_part(PureWindowsPath("C:/temp/CON.txt")))
+        self.assertTrue(self.manager._has_blocked_part(PurePath("/tmp/CON.txt")))
+        self.assertTrue(self.manager._has_blocked_part(PureWindowsPath("C:/temp/note.txt.")))
 
 
 if __name__ == "__main__":

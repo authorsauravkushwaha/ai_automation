@@ -319,7 +319,7 @@ Two things worth stating precisely:
 |---|---|
 | `Orchestrator` | 2 353 lines, 30 methods |
 | `Orchestrator._run_tool` | ~~860~~ → **212 lines** (34 handler tests) |
-| ~~`MainWindow`~~ | ~~809~~ → **8 lines**, over 3 slices: chrome 373 / responses 206 / speech+tasks 271 |
+| ~~`MainWindow`~~ | ~~809~~ → **16 lines**, over 5 slices: chrome 361 / settings 47 / sidebar 64 / responses 198 / speech+tasks 270 |
 | `IntentParser.parse` | ~~522~~ → **241 lines** + 7 `_parse_<domain>` methods |
 | `Orchestrator.execute_plan` | 346 lines |
 | `Orchestrator.process` | 269 lines |
@@ -502,7 +502,7 @@ revision of this document listed as out of reach: the GUI runs headless under
 real Qt (76% coverage, via the shim in `scripts/build_qt_shim.py`),
 `IntentParser.parse` (522 → 241) and `MainWindow.handle_response` (141 → 25)
 are split and pinned by tests, `_run_tool` is a guarded dispatcher, `MainWindow`
-is an 8-line composition over three slices, and the window's appearance is
+is a 16-line composition over five slices, and the window's appearance is
 verified by rendering it rather than inferred from its slots firing.
 
 ## Detailed remediation log

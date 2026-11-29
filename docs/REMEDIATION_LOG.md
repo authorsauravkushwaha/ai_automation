@@ -1,6 +1,6 @@
 # Defect hunt — verified findings
 
-38 defects found and fixed, each re-verified by an executable probe, plus one
+39 defects found and fixed, each re-verified by an executable probe, plus one
 candidate investigated and **rejected as sound** (see the end). Every entry below
 names the observable symptom, the fix and the check that proves the fix.
 
@@ -44,6 +44,7 @@ names the observable symptom, the fix and the check that proves the fix.
 | D36 | web_automation | the "browser refused" result was unreachable on Windows (`os.startfile` short-circuits) |
 | D37 | tests | reading sources without `encoding="utf-8"` crashed under cp1252 |
 | D38 | GUI/shim tests | GNU-toolchain, font-database and single-pixel-rendering assumptions |
+| D39 | file_manager | every absolute Windows path was rejected as an ADS/device name |
 
 ---
 
@@ -235,3 +236,22 @@ names the observable symptom, the fix and the check that proves the fix.
 - **`test_file_wizard` CRLF fixture**: writing `"\r\n"` through text mode produced `\r\r\n` on Windows, leaving a blank line. Written as bytes now.
 
 **Verified on four configurations:** no Qt → 566 OK / 52 skipped; Qt + fonts → 566 OK / 8 skipped; Qt + no fonts → 566 OK / 12 skipped; ruff and mypy clean.
+
+## D39 — every absolute Windows path was rejected as a reserved device name
+- **Found by:** eight `core` / `hardening-boundaries` failures on `windows-latest`
+  (`test_knowledge`, `test_file_wizard`, `test_document_formats`,
+  `test_coding_rag_and_security`, `test_local_image_setup`, `test_code_inspection`,
+  `test_nextgen_enhancements`, `test_ultron_hardening`).
+- **Evidence:** `FileManager.resolve` tested every `Path.parts` entry with
+  `_is_reserved_name`, which flags any name containing `":"`. On Windows the first
+  part of an absolute path is the drive anchor `C:\`, so the anchor itself matched
+  and *every* absolute path — including every temporary-directory path a Windows
+  runner or the app itself hands back to `resolve()` — raised `Reserved device name or
+  alternate data stream blocked`. Relative paths kept working, which is why Linux CI
+  never saw it.
+- **Fix:** the anchor is skipped when scanning for device names and streams
+  (`_unprotected_parts` / `_has_blocked_part`); `note.txt:stream`, `CON.txt` and
+  trailing-dot names inside the path are still rejected.
+- **Verified:** new `FileManagerTests` cases cover drive, UNC and POSIX anchors and the
+  still-blocked names; 799 tests pass on Linux both with real Qt and with the
+  zero-dependency core (69 of them skipped in the latter).

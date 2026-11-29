@@ -224,26 +224,35 @@ class MainWindowCompositionTests(unittest.TestCase):
 
     def test_the_window_is_composed_of_slices(self) -> None:
         for name in (
-            "WindowChromeMixin", "ResponseHandlingMixin", "SpeechAndTaskMixin", "MainWindow",
+            "WindowChromeMixin", "WindowSettingsMixin", "SidebarMixin",
+            "ResponseHandlingMixin", "SpeechAndTaskMixin", "MainWindow",
         ):
             with self.subTest(cls=name):
                 self.assertIn(name, self.classes)
 
     def test_no_class_carries_the_whole_window(self) -> None:
-        for name in ("WindowChromeMixin", "ResponseHandlingMixin", "SpeechAndTaskMixin"):
+        for name in (
+            "WindowChromeMixin", "WindowSettingsMixin", "SidebarMixin",
+            "ResponseHandlingMixin", "SpeechAndTaskMixin",
+        ):
             node = self.classes[name]
             with self.subTest(cls=name):
                 self.assertLess(node.end_lineno - node.lineno + 1, 400, f"{name} has grown back")
 
     def test_layout_regions_are_separately_buildable(self) -> None:
         """Each visual region owns a method, so appearance can be tested per region."""
-        methods = _methods_of(self.classes["WindowChromeMixin"])
-        for region in (
-            "_build_header", "_build_conversation", "_build_indicators",
-            "_build_input_row", "_build_tools", "_build_footer",
-        ):
-            with self.subTest(region=region):
-                self.assertIn(region, methods)
+        owners = {
+            "WindowChromeMixin": (
+                "_build_header", "_build_conversation", "_build_indicators",
+                "_build_input_row", "_build_tools", "_build_footer",
+            ),
+            "SidebarMixin": ("_build_sidebar",),
+        }
+        for slice_name, regions in owners.items():
+            methods = _methods_of(self.classes[slice_name])
+            for region in regions:
+                with self.subTest(slice=slice_name, region=region):
+                    self.assertIn(region, methods)
 
     def test_build_ui_only_composes_the_regions(self) -> None:
         build = _methods_of(self.classes["WindowChromeMixin"])["_build_ui"]
@@ -256,14 +265,17 @@ class MainWindowCompositionTests(unittest.TestCase):
         ]
         self.assertEqual(
             calls,
-            ["_build_header", "_build_conversation", "_build_indicators",
-             "_build_input_row", "_build_tools", "_build_footer"],
+            ["_build_header", "_build_sidebar", "_build_conversation",
+             "_build_indicators", "_build_input_row", "_build_tools", "_build_footer"],
             "the region order is what puts the window together",
         )
 
     def test_slices_do_not_duplicate_each_other(self) -> None:
         owners: dict[str, list[str]] = {}
-        for name in ("WindowChromeMixin", "ResponseHandlingMixin", "SpeechAndTaskMixin", "MainWindow"):
+        for name in (
+            "WindowChromeMixin", "WindowSettingsMixin", "SidebarMixin",
+            "ResponseHandlingMixin", "SpeechAndTaskMixin", "MainWindow",
+        ):
             for method in _methods_of(self.classes[name]):
                 owners.setdefault(method, []).append(name)
         clashes = {k: v for k, v in owners.items() if len(v) > 1}

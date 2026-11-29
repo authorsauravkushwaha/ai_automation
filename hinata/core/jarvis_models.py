@@ -861,6 +861,11 @@ class ProjectArchitectEngine:
     ) -> dict[str, Any]:
         """Propose one source-only repair, refusing drift, new paths, and test edits."""
         result: dict[str, Any] = {"attempted": True, "applied": False, "files": []}
+        # The caller only repairs when a local model is present; re-check here so
+        # the method is safe to call directly and the type checker sees the guard.
+        if self.llm is None:
+            result["reason"] = "No local model is available to propose a repair"
+            return result
         # Limit both model context and writes. Tests and configuration are immutable.
         editable_suffixes = {".py", ".html", ".css", ".js", ".ts", ".jsx", ".tsx", ".vue"}
         editable = {path: content for path, content in original.items()
