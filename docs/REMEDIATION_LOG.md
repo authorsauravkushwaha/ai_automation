@@ -1,6 +1,6 @@
 # Defect hunt — verified findings
 
-39 defects found and fixed, each re-verified by an executable probe, plus one
+41 defects found and fixed, each re-verified by an executable probe, plus one
 candidate investigated and **rejected as sound** (see the end). Every entry below
 names the observable symptom, the fix and the check that proves the fix.
 
@@ -45,6 +45,8 @@ names the observable symptom, the fix and the check that proves the fix.
 | D37 | tests | reading sources without `encoding="utf-8"` crashed under cp1252 |
 | D38 | GUI/shim tests | GNU-toolchain, font-database and single-pixel-rendering assumptions |
 | D39 | file_manager | every absolute Windows path was rejected as an ADS/device name |
+| D40 | jarvis_models | the repair drift check refused an aliased (8.3/junction) root |
+| D41 | GUI | profile selectors were sized by the style default, not their labels |
 
 ---
 
@@ -253,5 +255,28 @@ names the observable symptom, the fix and the check that proves the fix.
   (`_unprotected_parts` / `_has_blocked_part`); `note.txt:stream`, `CON.txt` and
   trailing-dot names inside the path are still rejected.
 - **Verified:** new `FileManagerTests` cases cover drive, UNC and POSIX anchors and the
-  still-blocked names; 799 tests pass on Linux both with real Qt and with the
+  still-blocked names; 800 tests pass on Linux both with real Qt and with the
   zero-dependency core (69 of them skipped in the latter).
+
+## D40 — a repair was refused for a project nobody had touched
+- **Found by:** `test_repair_rejects_test_edits_and_file_drift` failing on all four
+  `windows-latest` core jobs with `llm.chat.call_count` 0 instead of 1 (this failure
+  was hidden in the previous run by GitHub's ten-annotation-per-step cap).
+- **Evidence:** the drift guard compared `(root / path).resolve()` — a canonical path —
+  against `root` as supplied. On a Windows runner `root` is the short 8.3 temp path, a
+  junction, or a symlinked workspace, so `is_relative_to` failed for an unchanged file
+  and every repair returned "Project files changed since generation; repair refused".
+- **Fix:** compare against `root.resolve()`, and treat `RuntimeError` (symlink loops) as
+  drift like any other unreadable path.
+- **Verified:** `test_repair_accepts_an_aliased_root` runs the same call through a
+  symlinked root: it refused before the fix (0 chat calls) and repairs now.
+
+## D41 — the profile selectors clipped their own labels on Windows
+- **Found by:** `test_profile_labels_fit_at_minimum_window_width` failing on the
+  `desktop` (windows-latest) job for every personality and thinking label.
+- **Evidence:** the combos were sized from the style's default, not from the labels,
+  so with the offscreen runner's wider fallback font `"Advisor mode"` measured 156 px
+  inside a 111 px field. The window itself was fine on Linux, where the two fonts agree.
+- **Fix:** `_fit_selector_widths` sets a minimum width from the measured label advances
+  (plus the arrow/field allowance), which is font- and DPI-independent.
+- **Verified:** the same assertion holds at 9, 13 and 16 pt fallback fonts.

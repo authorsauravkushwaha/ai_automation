@@ -319,6 +319,25 @@ class WindowChromeMixin(_MainWindowSlices):
         else:
             self.connection_badge.setText("●  LOCAL MODEL OFF")
 
+    @staticmethod
+    def _fit_selector_widths(*combos: QComboBox) -> None:
+        """Keep every profile label readable at the minimum window width.
+
+        Qt sizes a combo from the style default rather than from its longest
+        label, so a wider fallback font (the Windows offscreen plugin, high-DPI
+        scaling, a substituted UI font) clips "Jarvis Tactical mode" and the
+        thinking profiles. Widening to the measured labels is font-independent;
+        the 64 px allowance covers the drop-down arrow and the field margins.
+        """
+        for combo in combos:
+            metrics = combo.fontMetrics()
+            widest = max(
+                (metrics.horizontalAdvance(combo.itemText(index))
+                 for index in range(combo.count())),
+                default=0,
+            )
+            combo.setMinimumWidth(widest + 64)
+
     def _build_header(self, outer: QVBoxLayout | QHBoxLayout) -> None:
         """Build one region of the main window into ``outer``."""
         header = QFrame()
@@ -368,6 +387,7 @@ class WindowChromeMixin(_MainWindowSlices):
         )
         self.thinking_combo.currentIndexChanged.connect(self.change_thinking_mode)
         controls.addWidget(self.thinking_combo)
+        self._fit_selector_widths(self.mode_combo, self.thinking_combo)
         ultron_button = QPushButton("Ultron: on" if self.assistant.ultron_status()["enabled"] else "Ultron: off")
         ultron_button.setToolTip("Toggle the session preset. Explicit saved thinking/autonomy choices and approval/PIN checks are preserved.")
         def toggle_ultron() -> None:
