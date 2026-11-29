@@ -85,6 +85,13 @@ def build_parser() -> argparse.ArgumentParser:
     voice_output = commands.add_parser("voice-output", help="Inspect, test, enable, or mute spoken replies")
     voice_output.add_argument("operation", choices=["status", "test", "enable", "disable"])
     commands.add_parser("gui", help="Start the PySide6 desktop interface")
+    web = commands.add_parser("web", help="Serve the local browser interface (loopback by default)")
+    web.add_argument("--host", default="127.0.0.1",
+                     help="Bind address; anything other than loopback is an explicit exposure")
+    web.add_argument("--port", type=int, default=8765, help="TCP port (default 8765)")
+    web.add_argument("--allow-host", action="append", default=[], metavar="HOST",
+                     help="Extra allowed Host header, repeatable; '*' disables the check (DNS-rebinding guard)")
+    web.add_argument("--open", action="store_true", help="Open the UI in your default browser")
     wake = commands.add_parser("wake", help="Explicitly listen for a custom Hey HINATA wake model")
     wake.add_argument("--duration", type=float, default=5.0, help="Seconds to record after detection")
 
@@ -295,6 +302,16 @@ def main(argv: list[str] | None = None) -> int:
                 print(desktop_import_error(exc), file=sys.stderr)
                 return 2
             return run_gui(assistant)
+        if args.command == "web":
+            from hinata.web.server import run_web
+
+            return run_web(
+                assistant,
+                host=args.host,
+                port=args.port,
+                allow_hosts=args.allow_host,
+                open_browser=args.open,
+            )
         if args.command == "wake":
             return wake_loop(assistant, args.duration, speak=speak, speech_required=args.speak)
         if args.command == "status":

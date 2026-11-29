@@ -68,6 +68,7 @@ include = ["hinata*"]
 
 [tool.setuptools.package-data]
 "hinata.interface" = ["assets/*.png"]
+"hinata.web" = ["static/*.html", "static/*.css", "static/*.js"]
 
 [tool.mypy]
 python_version = "3.11"
