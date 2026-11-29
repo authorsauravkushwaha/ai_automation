@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import tempfile
 import json
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -203,6 +203,30 @@ class JarvisStudioTests(unittest.TestCase):
         self.assertFalse(result["applied"])
         self.assertIn("changed", result["reason"])
         self.assertEqual(llm.chat.call_count, 1)
+
+    def test_repair_accepts_an_aliased_root(self) -> None:
+        """An aliased workspace root is not drift.
+
+        ``root`` can reach the repair step as an alias — a Windows 8.3 short temp
+        path, a junction or a symlinked workspace — while ``(root / path).resolve()``
+        is already the long target. Comparing those lexically refused to repair an
+        untouched project, so every Windows temp path failed here.
+        """
+        real = self.root / "existing"
+        real.mkdir()
+        (real / "app.py").write_text("x = 1\n", encoding="utf-8")
+        alias = self.root / "alias"
+        try:
+            alias.symlink_to(real, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        llm = Mock()
+        llm.chat.return_value = json.dumps({"files": {"app.py": "x = 2\n"}})
+        architect = ProjectArchitectEngine(self.files, WorkspaceManager(Mock(), [self.root]), llm)
+        result = architect._repair_project(alias, "test", {"app.py": "x = 1\n"}, {})
+        self.assertEqual(llm.chat.call_count, 1)
+        self.assertTrue(result["applied"], result)
+        self.assertEqual((real / "app.py").read_text(encoding="utf-8"), "x = 2\n")
 
     def test_missing_or_failing_verification_never_reports_success(self) -> None:
         database = Database(self.root / "lifecycle.db")

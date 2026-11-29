@@ -1,7 +1,7 @@
 """Deterministic, assumption-driven unit economics; no financial transactions."""
 
-from decimal import Decimal, InvalidOperation, ROUND_CEILING
 import re
+from decimal import ROUND_CEILING, Decimal, InvalidOperation
 
 
 def unit_economics(price: str, variable_cost: str, fixed_cost: str) -> dict:

@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 from hinata.automation.app_control import AutomationError
@@ -47,6 +47,27 @@ class FileManager:
         stem = name.split(".", 1)[0].upper()
         return stem in WINDOWS_RESERVED_NAMES or ":" in name or name.endswith((".", " "))
 
+    @staticmethod
+    def _unprotected_parts(path: PurePath) -> tuple[str, ...]:
+        """Return the path's own parts, never its drive/share anchor.
+
+        For ``PureWindowsPath("C:/Users/owner/note.txt")`` the first part is the
+        drive anchor ``C:``. That colon is a drive separator, not an NTFS
+        alternate data stream, so testing the anchor rejected every absolute
+        Windows path — including every temporary-directory path that a Windows
+        test or the app itself supplies. The anchor can never be a device name
+        or a stream, so it is safe to skip it entirely.
+        """
+        parts = path.parts
+        anchor = path.anchor
+        if anchor and parts and parts[0] == anchor:
+            return parts[1:]
+        return parts
+
+    def _has_blocked_part(self, path: PurePath) -> bool:
+        """True when any name in ``path`` is a device name or an ADS stream."""
+        return any(self._is_reserved_name(part) for part in self._unprotected_parts(path))
+
     def resolve(self, value: str, *, must_exist: bool = True) -> Path:
         if not value.strip():
             raise AutomationError("A file or folder path is required")
@@ -56,7 +77,7 @@ class FileManager:
             raise AutomationError("Path contains null byte")
         supplied = Path(value.strip().strip('"')).expanduser()
         # Block NTFS ADS and reserved device names early
-        if any(self._is_reserved_name(part) for part in supplied.parts):
+        if self._has_blocked_part(supplied):
             raise AutomationError("Reserved device name or alternate data stream blocked")
         candidates = [supplied] if supplied.is_absolute() else [root / supplied for root in self.roots]
         if not supplied.is_absolute():

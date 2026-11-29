@@ -12,11 +12,13 @@ try:
     if importlib.util.find_spec("PySide6") is None:
         raise ImportError("PySide6 optional dependency is not installed")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QFontDatabase
     from PySide6.QtWidgets import QApplication
 
     from hinata.interface.main_window import MainWindow
 except ImportError as exc:
     QApplication = None
+    QFontDatabase = None
     MainWindow = None
     GUI_IMPORT_ERROR = str(exc)
 
@@ -102,6 +104,12 @@ class DesktopTests(unittest.TestCase):
     def test_profile_labels_fit_at_minimum_window_width(self) -> None:
         from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
 
+        # The Windows offscreen plugin ships no font database, so these metrics
+        # describe an unresolved fallback rather than a rendered label; the same
+        # environment limitation is skipped in tests/test_appearance.py. The
+        # font-independent guarantee below still runs everywhere.
+        if not QFontDatabase.families():
+            self.skipTest("the Qt platform plugin exposes no font families")
         self.window.resize(720, 560)
         self.window.show()
         QApplication.processEvents()
@@ -115,6 +123,21 @@ class DesktopTests(unittest.TestCase):
             for index in range(combo.count()):
                 with self.subTest(label=combo.itemText(index)):
                     self.assertLessEqual(combo.fontMetrics().horizontalAdvance(combo.itemText(index)), field.width())
+
+    def test_selectors_reserve_room_for_their_labels(self) -> None:
+        """Every selector's own minimum covers its widest label.
+
+        The combos are sized from measured label advances rather than the style
+        default, so this holds on any font the platform substitutes and is what
+        keeps the labels readable at the minimum window width.
+        """
+        for combo in (self.window.mode_combo, self.window.thinking_combo):
+            with self.subTest(combo=combo.objectName() or type(combo).__name__):
+                widest = max(
+                    combo.fontMetrics().horizontalAdvance(combo.itemText(index))
+                    for index in range(combo.count())
+                )
+                self.assertGreaterEqual(combo.minimumWidth(), widest)
 
     def test_compact_menu_keeps_secondary_controls_available(self) -> None:
         from PySide6.QtWidgets import QPushButton

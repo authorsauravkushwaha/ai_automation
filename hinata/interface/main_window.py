@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QRect, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QStyle,
+    QStyleOptionComboBox,
     QVBoxLayout,
     QWidget,
 )
@@ -52,7 +54,7 @@ class _MainWindowSlices(QMainWindow):
     The slices are mixed into one window, so each already has the others'
     methods and the window's attributes at runtime. Declaring that shared
     surface once here (never resolved at runtime) keeps every slice
-    type-checkable on its own without three copies of the same contract.
+    type-checkable on its own without one copy of the same contract per slice.
     """
 
     if TYPE_CHECKING:  # the composer supplies all of this at runtime
@@ -115,6 +117,7 @@ class _MainWindowSlices(QMainWindow):
         _voice_session: bool
         _voice_timer: QTimer
         activity_label: QLabel
+        ai_sidebar: QFrame
         assistant: HinataAssistant
         browser_retry_button: QPushButton
         connection_badge: QLabel
@@ -137,183 +140,13 @@ class _MainWindowSlices(QMainWindow):
         workers: set[Worker]
 
 
-class WindowChromeMixin(_MainWindowSlices):
-    """One cohesive slice of :class:`MainWindow`.
+class SidebarMixin(_MainWindowSlices):
+    """The ambient "your AI space" panel and the room it needs.
 
-    The window composes these slices; they never instantiate alone.
+    Kept out of :class:`WindowChromeMixin` so neither slice grows back into the
+    whole window: this panel owns its own build, its draft prompts, and the
+    width/height rule that hides it on a small screen.
     """
-
-
-
-
-
-
-
-    def __init__(self, assistant: HinataAssistant) -> None:
-        super().__init__()
-        self.assistant = assistant
-        self.workers: set[Worker] = set()
-        self.pending_tasks = 0
-        self._stop_generation = 0
-        self._voice_session = False
-        self._voice_capturing = False
-        self._voice_resume_at = 0.0
-        self._voice_timer = QTimer(self)
-        self._voice_timer.setInterval(100)
-        self._voice_timer.timeout.connect(self._voice_tick)
-        self.last_response_text = ""
-        self._browser_retry_query: str | None = None
-        self.speech_signals = SpeechSignals()
-        self.speech_signals.state.connect(self.update_speech_state)
-        self.threadpool = QThreadPool(self)
-        self.threadpool.setMaxThreadCount(4)
-        self.threadpool.setExpiryTimeout(30_000)
-        self._load_ui_settings()
-        self.setWindowTitle(f"HINATA {__version__} — Local AI Assistant")
-        self.setMinimumSize(720, 560)
-        self.resize(1120, 760)
-        self._build_ui()
-        # Apply the theme here rather than only in ``run_gui``: a window built
-        # directly (tests, previews, future entry points) must not silently fall
-        # back to unstyled Qt defaults — that made every GUI test assert on a
-        # window the owner never actually sees.
-        self.setStyleSheet(STYLE_SHEET)
-
-    def change_personality_mode(self, index: int) -> None:
-        mode = self.mode_combo.itemData(index)
-        if mode:
-            selected = self.assistant.personality.set_mode(str(mode))
-            self.statusBar().showMessage(f"HINATA is now in {selected.label} mode", 4000)
-
-    def change_thinking_mode(self, index: int) -> None:
-        del index
-        self.assistant.set_thinking_mode(self.thinking_combo.selected_mode)
-        state = "" if self.assistant.orchestrator.thinking_active else " (deliberation disabled)"
-        self.statusBar().showMessage(
-            f"Thinking profile set to {self.thinking_combo.selected_label}{state}", 4000
-        )
-
-    def _load_ui_settings(self) -> None:
-        self.speak_responses = speaking_enabled(self.assistant.config.interface, self.assistant.database)
-        llm = self.assistant.database.get_setting("ui.llm_enabled")
-        if llm is not None:
-            self.assistant.orchestrator.llm_enabled = llm == "true"
-        microphone = self.assistant.database.get_setting("ui.microphone")
-        if microphone is not None:
-            self.assistant.microphone.device = (
-                int(microphone) if microphone.isascii() and microphone.isdigit() else microphone or None
-            )
-        self.assistant.microphone.hands_free = HandsFreeSettings.from_saved(
-            self.assistant.database.get_setting("ui.hands_free_pause_ms"),
-            self.assistant.database.get_setting("ui.hands_free_sensitivity"),
-        )
-        owner_name = self.assistant.database.get_setting("owner.name")
-        if owner_name:
-            self.assistant.personality.set_owner_name(owner_name)
-        web_enabled = self.assistant.database.get_setting("ui.web_search_enabled")
-        if web_enabled is not None:
-            enabled = web_enabled == "true"
-            self.assistant.config.security.web_search_enabled = enabled
-            self.assistant.orchestrator.web_search.enabled = enabled
-        voice_gender = self.assistant.database.get_setting("ui.voice_gender")
-        if voice_gender in {"female", "male", "any"}:
-            self.assistant.config.speech.tts_voice_gender = voice_gender
-
-    def _build_ui(self) -> None:
-        # The animated 3D backdrop paints itself; every panel floats on top.
-        central = SceneCanvas()
-        self.setCentralWidget(central)
-        outer = QVBoxLayout(central)
-        outer.setContentsMargins(18, 16, 18, 14)
-        outer.setSpacing(12)
-
-        self._build_header(outer)
-        main = QHBoxLayout()
-        main.setSpacing(12)
-        self._build_sidebar(main)
-        self._build_conversation(main)
-        outer.addLayout(main, 1)
-        self._build_indicators(outer)
-        self._build_input_row(outer)
-        self._build_tools(outer)
-        self._build_footer(outer)
-        self.statusBar().showMessage("Local memory ready")
-        self.input.setFocus()
-        # Connect to the local Ollama runtime as soon as the window is ready, so a
-        # fresh install chats without the owner starting a service by hand.
-        if self.assistant.orchestrator.llm_enabled:
-            if self.assistant.config.ollama.auto_pull:
-                QTimer.singleShot(150, lambda: self.connect_ollama(download_missing=True))
-            else:
-                QTimer.singleShot(150, self.connect_ollama)
-        else:
-            self.connection_badge.setText("●  LOCAL MODEL OFF")
-
-    def _build_header(self, outer: QVBoxLayout | QHBoxLayout) -> None:
-        """Build one region of the main window into ``outer``."""
-        header = QFrame()
-        header.setObjectName("header")
-        header_stack = QVBoxLayout(header)
-        header_stack.setContentsMargins(14, 10, 14, 10)
-        header_stack.setSpacing(8)
-        header_layout = QHBoxLayout()
-        header_stack.addLayout(header_layout)
-        header_layout.addWidget(OrbLogo(header))
-        title_layout = QVBoxLayout()
-        title = QLabel("HINATA")
-        title.setObjectName("brand")
-        subtitle = QLabel("YOUR PRIVATE DESKTOP ASSISTANT")
-        subtitle.setObjectName("subtitle")
-        title_layout.addWidget(title)
-        title_layout.addWidget(subtitle)
-        header_layout.addLayout(title_layout)
-        header_layout.addStretch()
-        self.connection_badge = QLabel("●  CONNECTING TO OLLAMA…")
-        self.connection_badge.setObjectName("localBadge")
-        self.connection_badge.setToolTip(
-            "Local Ollama connection. HINATA starts it automatically and never uses a cloud model."
-        )
-        header_layout.addWidget(self.connection_badge)
-        control_button = QPushButton("Agent center")
-        control_button.setToolTip("Inspect tasks, plan graphs, specialist agents, workspaces, RAG, and security")
-        control_button.clicked.connect(self.open_control_center)
-        settings_button = QPushButton("Settings")
-        settings_button.clicked.connect(self.open_settings)
-        header_layout.addWidget(control_button)
-        header_layout.addWidget(settings_button)
-        controls = QHBoxLayout()
-        controls.setSpacing(8)
-        header_stack.addLayout(controls)
-        self.mode_combo = QComboBox()
-        for mode in self.assistant.personality.choices:
-            self.mode_combo.addItem(f"{mode.label} mode", mode.key)
-        current_index = self.mode_combo.findData(self.assistant.personality.mode.key)
-        self.mode_combo.setCurrentIndex(current_index)
-        self.mode_combo.setToolTip("Choose HINATA's conversational style; security permissions stay unchanged")
-        self.mode_combo.currentIndexChanged.connect(self.change_personality_mode)
-        controls.addWidget(self.mode_combo)
-        self.thinking_combo = ThinkingSelector(
-            self.assistant.thinking.status()["available_modes"],
-            self.assistant.thinking.mode,
-        )
-        self.thinking_combo.currentIndexChanged.connect(self.change_thinking_mode)
-        controls.addWidget(self.thinking_combo)
-        ultron_button = QPushButton("Ultron: on" if self.assistant.ultron_status()["enabled"] else "Ultron: off")
-        ultron_button.setToolTip("Toggle the session preset. Explicit saved thinking/autonomy choices and approval/PIN checks are preserved.")
-        def toggle_ultron() -> None:
-            active = self.assistant.ultron_status()["enabled"]
-            report = self.assistant.set_ultron_mode(not active)
-            ultron_button.setText("Ultron: on" if report["enabled"] else "Ultron: off")
-            self.thinking_combo.setCurrentIndex(self.thinking_combo.findData(report["thinking_mode"]))
-            QMessageBox.information(self, "Ultron", f"Enabled: {report['enabled']}\nAutonomy: {report['autonomy_mode']}\nApproval/PIN checks remain active.")
-        ultron_button.clicked.connect(toggle_ultron)
-        controls.addWidget(ultron_button)
-        self.reconnect_button = QPushButton("Reconnect")
-        self.reconnect_button.setToolTip("Start the local Ollama service and check the local model")
-        self.reconnect_button.clicked.connect(self.reconnect_ollama)
-        controls.addWidget(self.reconnect_button)
-        controls.addStretch()
-        outer.addWidget(header)
 
     def _build_sidebar(self, outer: QHBoxLayout) -> None:
         """An ambient AI identity and editable starting points, not automatic actions."""
@@ -371,6 +204,216 @@ class WindowChromeMixin(_MainWindowSlices):
         super().resizeEvent(event)
         if hasattr(self, "ai_sidebar"):
             self.ai_sidebar.setVisible(event.size().width() >= 950 and event.size().height() >= 720)
+
+
+class WindowSettingsMixin(_MainWindowSlices):
+    """Restore persisted interface settings and apply the header's selectors.
+
+    Building the window and remembering how the owner left it are different
+    concerns; keeping them apart is what stops either slice regrowing into the
+    whole window.
+    """
+
+    def change_personality_mode(self, index: int) -> None:
+        mode = self.mode_combo.itemData(index)
+        if mode:
+            selected = self.assistant.personality.set_mode(str(mode))
+            self.statusBar().showMessage(f"HINATA is now in {selected.label} mode", 4000)
+
+    def change_thinking_mode(self, index: int) -> None:
+        del index
+        self.assistant.set_thinking_mode(self.thinking_combo.selected_mode)
+        state = "" if self.assistant.orchestrator.thinking_active else " (deliberation disabled)"
+        self.statusBar().showMessage(
+            f"Thinking profile set to {self.thinking_combo.selected_label}{state}", 4000
+        )
+
+    def _load_ui_settings(self) -> None:
+        self.speak_responses = speaking_enabled(self.assistant.config.interface, self.assistant.database)
+        llm = self.assistant.database.get_setting("ui.llm_enabled")
+        if llm is not None:
+            self.assistant.orchestrator.llm_enabled = llm == "true"
+        microphone = self.assistant.database.get_setting("ui.microphone")
+        if microphone is not None:
+            self.assistant.microphone.device = (
+                int(microphone) if microphone.isascii() and microphone.isdigit() else microphone or None
+            )
+        self.assistant.microphone.hands_free = HandsFreeSettings.from_saved(
+            self.assistant.database.get_setting("ui.hands_free_pause_ms"),
+            self.assistant.database.get_setting("ui.hands_free_sensitivity"),
+        )
+        owner_name = self.assistant.database.get_setting("owner.name")
+        if owner_name:
+            self.assistant.personality.set_owner_name(owner_name)
+        web_enabled = self.assistant.database.get_setting("ui.web_search_enabled")
+        if web_enabled is not None:
+            enabled = web_enabled == "true"
+            self.assistant.config.security.web_search_enabled = enabled
+            self.assistant.orchestrator.web_search.enabled = enabled
+        voice_gender = self.assistant.database.get_setting("ui.voice_gender")
+        if voice_gender in {"female", "male", "any"}:
+            self.assistant.config.speech.tts_voice_gender = voice_gender
+
+
+class WindowChromeMixin(_MainWindowSlices):
+    """One cohesive slice of :class:`MainWindow`.
+
+    The window composes these slices; they never instantiate alone.
+    """
+
+    def __init__(self, assistant: HinataAssistant) -> None:
+        super().__init__()
+        self.assistant = assistant
+        self.workers: set[Worker] = set()
+        self.pending_tasks = 0
+        self._stop_generation = 0
+        self._voice_session = False
+        self._voice_capturing = False
+        self._voice_resume_at = 0.0
+        self._voice_timer = QTimer(self)
+        self._voice_timer.setInterval(100)
+        self._voice_timer.timeout.connect(self._voice_tick)
+        self.last_response_text = ""
+        self._browser_retry_query: str | None = None
+        self.speech_signals = SpeechSignals()
+        self.speech_signals.state.connect(self.update_speech_state)
+        self.threadpool = QThreadPool(self)
+        self.threadpool.setMaxThreadCount(4)
+        self.threadpool.setExpiryTimeout(30_000)
+        self._load_ui_settings()
+        self.setWindowTitle(f"HINATA {__version__} — Local AI Assistant")
+        self.setMinimumSize(720, 560)
+        self.resize(1120, 760)
+        self._build_ui()
+        # Apply the theme here rather than only in ``run_gui``: a window built
+        # directly (tests, previews, future entry points) must not silently fall
+        # back to unstyled Qt defaults — that made every GUI test assert on a
+        # window the owner never actually sees.
+        self.setStyleSheet(STYLE_SHEET)
+
+    def _build_ui(self) -> None:
+        # The animated 3D backdrop paints itself; every panel floats on top.
+        central = SceneCanvas()
+        self.setCentralWidget(central)
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(18, 16, 18, 14)
+        outer.setSpacing(12)
+
+        self._build_header(outer)
+        main = QHBoxLayout()
+        main.setSpacing(12)
+        self._build_sidebar(main)
+        self._build_conversation(main)
+        outer.addLayout(main, 1)
+        self._build_indicators(outer)
+        self._build_input_row(outer)
+        self._build_tools(outer)
+        self._build_footer(outer)
+        self.statusBar().showMessage("Local memory ready")
+        self.input.setFocus()
+        # Connect to the local Ollama runtime as soon as the window is ready, so a
+        # fresh install chats without the owner starting a service by hand.
+        if self.assistant.orchestrator.llm_enabled:
+            if self.assistant.config.ollama.auto_pull:
+                QTimer.singleShot(150, lambda: self.connect_ollama(download_missing=True))
+            else:
+                QTimer.singleShot(150, self.connect_ollama)
+        else:
+            self.connection_badge.setText("●  LOCAL MODEL OFF")
+
+    @staticmethod
+    def _fit_selector_widths(*combos: QComboBox) -> None:
+        """Keep every profile label readable at the minimum window width.
+
+        Qt sizes a combo from the style default rather than from its longest
+        label, so a wider fallback font (a substituted UI font, high-DPI
+        scaling) clips "Jarvis Tactical mode" and the thinking profiles. The
+        minimum is measured from the labels plus the room this style actually
+        spends on the drop-down arrow and the field margins, so it is
+        font-independent and needs no magic allowance.
+        """
+        for combo in combos:
+            metrics = combo.fontMetrics()
+            widest = max(
+                (metrics.horizontalAdvance(combo.itemText(index))
+                 for index in range(combo.count())),
+                default=0,
+            )
+            probe = QStyleOptionComboBox()
+            combo.initStyleOption(probe)
+            probe.rect = QRect(0, 0, 1000, max(combo.sizeHint().height(), 1))
+            field = combo.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox, probe, QStyle.SubControl.SC_ComboBoxEditField, combo
+            )
+            chrome = 1000 - field.width()
+            combo.setMinimumWidth(widest + max(chrome, 0) + 12)
+
+    def _build_header(self, outer: QVBoxLayout | QHBoxLayout) -> None:
+        """Build one region of the main window into ``outer``."""
+        header = QFrame()
+        header.setObjectName("header")
+        header_stack = QVBoxLayout(header)
+        header_stack.setContentsMargins(14, 10, 14, 10)
+        header_stack.setSpacing(8)
+        header_layout = QHBoxLayout()
+        header_stack.addLayout(header_layout)
+        header_layout.addWidget(OrbLogo(header))
+        title_layout = QVBoxLayout()
+        title = QLabel("HINATA")
+        title.setObjectName("brand")
+        subtitle = QLabel("YOUR PRIVATE DESKTOP ASSISTANT")
+        subtitle.setObjectName("subtitle")
+        title_layout.addWidget(title)
+        title_layout.addWidget(subtitle)
+        header_layout.addLayout(title_layout)
+        header_layout.addStretch()
+        self.connection_badge = QLabel("●  CONNECTING TO OLLAMA…")
+        self.connection_badge.setObjectName("localBadge")
+        self.connection_badge.setToolTip(
+            "Local Ollama connection. HINATA starts it automatically and never uses a cloud model."
+        )
+        header_layout.addWidget(self.connection_badge)
+        control_button = QPushButton("Agent center")
+        control_button.setToolTip("Inspect tasks, plan graphs, specialist agents, workspaces, RAG, and security")
+        control_button.clicked.connect(self.open_control_center)
+        settings_button = QPushButton("Settings")
+        settings_button.clicked.connect(self.open_settings)
+        header_layout.addWidget(control_button)
+        header_layout.addWidget(settings_button)
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        header_stack.addLayout(controls)
+        self.mode_combo = QComboBox()
+        for mode in self.assistant.personality.choices:
+            self.mode_combo.addItem(f"{mode.label} mode", mode.key)
+        current_index = self.mode_combo.findData(self.assistant.personality.mode.key)
+        self.mode_combo.setCurrentIndex(current_index)
+        self.mode_combo.setToolTip("Choose HINATA's conversational style; security permissions stay unchanged")
+        self.mode_combo.currentIndexChanged.connect(self.change_personality_mode)
+        controls.addWidget(self.mode_combo)
+        self.thinking_combo = ThinkingSelector(
+            self.assistant.thinking.status()["available_modes"],
+            self.assistant.thinking.mode,
+        )
+        self.thinking_combo.currentIndexChanged.connect(self.change_thinking_mode)
+        controls.addWidget(self.thinking_combo)
+        self._fit_selector_widths(self.mode_combo, self.thinking_combo)
+        ultron_button = QPushButton("Ultron: on" if self.assistant.ultron_status()["enabled"] else "Ultron: off")
+        ultron_button.setToolTip("Toggle the session preset. Explicit saved thinking/autonomy choices and approval/PIN checks are preserved.")
+        def toggle_ultron() -> None:
+            active = self.assistant.ultron_status()["enabled"]
+            report = self.assistant.set_ultron_mode(not active)
+            ultron_button.setText("Ultron: on" if report["enabled"] else "Ultron: off")
+            self.thinking_combo.setCurrentIndex(self.thinking_combo.findData(report["thinking_mode"]))
+            QMessageBox.information(self, "Ultron", f"Enabled: {report['enabled']}\nAutonomy: {report['autonomy_mode']}\nApproval/PIN checks remain active.")
+        ultron_button.clicked.connect(toggle_ultron)
+        controls.addWidget(ultron_button)
+        self.reconnect_button = QPushButton("Reconnect")
+        self.reconnect_button.setToolTip("Start the local Ollama service and check the local model")
+        self.reconnect_button.clicked.connect(self.reconnect_ollama)
+        controls.addWidget(self.reconnect_button)
+        controls.addStretch()
+        outer.addWidget(header)
 
     def _build_conversation(self, outer: QVBoxLayout | QHBoxLayout) -> None:
         """Build one region of the main window into ``outer``."""
@@ -608,9 +651,6 @@ class ResponseHandlingMixin(_MainWindowSlices):
 
     The window composes these slices; they never instantiate alone.
     """
-
-
-
 
 
 
@@ -1078,16 +1118,24 @@ class SpeechAndTaskMixin(_MainWindowSlices):
             QMessageBox.critical(self, "PIN Verification Failed", str(exc))
 
 
-class MainWindow(WindowChromeMixin, ResponseHandlingMixin, SpeechAndTaskMixin):
-    """The HINATA desktop window, assembled from three cohesive slices.
+class MainWindow(
+    WindowChromeMixin,
+    WindowSettingsMixin,
+    SidebarMixin,
+    ResponseHandlingMixin,
+    SpeechAndTaskMixin,
+):
+    """The HINATA desktop window, assembled from five cohesive slices.
 
-    Chrome and layout (``WindowChromeMixin``), assistant responses and the
-    dialogs they raise (``ResponseHandlingMixin``), and speech plus worker
-    orchestration (``SpeechAndTaskMixin``). Splitting it keeps each concern
-    navigable; the window itself only composes them.
+    Chrome and layout (``WindowChromeMixin``), restored settings and the
+    header's mode selectors (``WindowSettingsMixin``), the ambient sidebar
+    (``SidebarMixin``), assistant responses and the dialogs they raise
+    (``ResponseHandlingMixin``), and speech plus worker orchestration
+    (``SpeechAndTaskMixin``). Splitting it keeps each concern navigable; the
+    window itself only composes them.
     """
 
-    # --------------------------------------------------------------- Ollama
+
 def run_gui(assistant: HinataAssistant) -> int:
     instance = QApplication.instance()
     application = instance if isinstance(instance, QApplication) else QApplication(sys.argv)

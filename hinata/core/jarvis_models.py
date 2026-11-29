@@ -861,6 +861,11 @@ class ProjectArchitectEngine:
     ) -> dict[str, Any]:
         """Propose one source-only repair, refusing drift, new paths, and test edits."""
         result: dict[str, Any] = {"attempted": True, "applied": False, "files": []}
+        # The caller only repairs when a local model is present; re-check here so
+        # the method is safe to call directly and the type checker sees the guard.
+        if self.llm is None:
+            result["reason"] = "No local model is available to propose a repair"
+            return result
         # Limit both model context and writes. Tests and configuration are immutable.
         editable_suffixes = {".py", ".html", ".css", ".js", ".ts", ".jsx", ".tsx", ".vue"}
         editable = {path: content for path, content in original.items()
@@ -871,14 +876,19 @@ class ProjectArchitectEngine:
             result["reason"] = "No editable source or project exceeds repair context limit"
             return result
         # Tests run in a sandbox but may still change project files; stop on drift.
+        # The containment check compares canonical paths: ``root`` can be an alias
+        # (a Windows 8.3 short temp path, a junction, a symlinked workspace) while
+        # ``(root / p).resolve()`` is already the long target, and comparing those
+        # lexically reported drift for an untouched project.
         def unchanged() -> bool:
             try:
+                canonical = root.resolve()
                 return all(not any((root.joinpath(*Path(p).parts[:i])).is_symlink()
                                    for i in range(1, len(Path(p).parts) + 1))
-                           and (root / p).resolve().is_relative_to(root)
+                           and (root / p).resolve().is_relative_to(canonical)
                            and (root / p).read_text(encoding="utf-8") == content
                            for p, content in original.items())
-            except (OSError, UnicodeError):
+            except (OSError, UnicodeError, RuntimeError):
                 return False
         if not unchanged():
             result["reason"] = "Project files changed since generation; repair refused"

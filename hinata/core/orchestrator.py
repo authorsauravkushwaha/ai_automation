@@ -61,7 +61,14 @@ from hinata.core.observability import TraceRecorder
 from hinata.core.ollama_service import MODEL_MISSING
 from hinata.core.permissions import PermissionLevel, PermissionManager
 from hinata.core.personality import PersonalityManager
-from hinata.core.planner import AUTONOMY_MODES, PLAN_SAFE_TOOLS, ExecutionPlan, Planner, PlanningError, PlanNode
+from hinata.core.planner import (
+    AUTONOMY_MODES,
+    PLAN_SAFE_TOOLS,
+    ExecutionPlan,
+    Planner,
+    PlanningError,
+    PlanNode,
+)
 from hinata.core.providers import HardwareCapabilityService
 from hinata.core.reasoning import (
     ReasoningTrace,
