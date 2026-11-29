@@ -77,6 +77,30 @@ class WebSearchAndPolyglotTests(unittest.TestCase):
             ["search internet about HINATA", "open notepad"],
         )
 
+    def test_website_build_routes_to_approved_project_builder(self):
+        parser = IntentParser(ActionValidator())
+        action = parser.parse("build a website for a bakery in Documents/bakery")
+        self.assertEqual(action.tool, "build_project")
+        self.assertEqual(action.arguments["template"], "web_dashboard")
+        self.assertEqual(action.arguments["specification"], "for a bakery")
+        self.assertEqual(action.arguments["project_dir"], "Documents/bakery")
+        ActionValidator().validate(action.tool, action.arguments)
+
+    def test_coder_prompt_requires_accessibility_and_truthful_resume(self):
+        class StubLLM:
+            last_model_identity = "stub"
+
+            def chat(self, messages, system, **kwargs):
+                self.system = system
+                return "```html\n<!doctype html><html lang='en'><body>Hello</body></html>\n```"
+
+        with tempfile.TemporaryDirectory() as directory:
+            llm = StubLLM()
+            coder = PolyglotCoder(FileManager(SecurityConfig(allowed_roots=[Path(directory)])), llm)
+            coder.generate_code(task="Make a resume page", language="html")
+            self.assertIn("accessible", llm.system)
+            self.assertIn("never invent", llm.system)
+
     def test_polyglot_language_aliases_cover_common_languages(self):
         self.assertEqual(resolve_language("C++").extension, ".cpp")
         self.assertEqual(resolve_language("ts").canonical, "typescript")

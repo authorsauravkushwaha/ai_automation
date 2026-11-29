@@ -276,6 +276,14 @@ class OllamaService:
         )
         report["model_installed"] = installed
         report["models"] = models
+        # Preserve the identity fields from this fresh probe so inference can
+        # select the pinned model without issuing a second identical request.
+        raw_models = payload.get("models")
+        if isinstance(raw_models, list):
+            report["model_entries"] = [
+                {"name": item.get("name", ""), "digest": item.get("digest", "")}
+                for item in raw_models if isinstance(item, dict)
+            ]
         report["started_by_hinata"] = started
         return report
 

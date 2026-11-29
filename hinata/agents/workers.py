@@ -37,6 +37,7 @@ WORKERS = MappingProxyType({
         "research",
         frozenset(
             {
+                "business_break_even",
                 "web_search",
                 "fetch_webpage",
                 "list_installed_apps",

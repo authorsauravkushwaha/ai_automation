@@ -87,7 +87,6 @@ class SceneCanvas(_AnimationLifecycleMixin, QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(self.FRAME_MS)
         self._timer.timeout.connect(self._advance)
-        self._timer.start()
 
     # ------------------------------------------------------------- animation
     def _advance(self) -> None:
@@ -221,7 +220,6 @@ class OrbLogo(_AnimationLifecycleMixin, QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(55)
         self._timer.timeout.connect(self._advance)
-        self._timer.start()
 
     def _advance(self) -> None:
         self._sheen = (self._sheen + 0.05) % math.tau
@@ -291,5 +289,65 @@ class OrbLogo(_AnimationLifecycleMixin, QWidget):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QBrush(rim), 1.6))
             painter.drawEllipse(rect)
+        finally:
+            painter.end()
+
+
+class NeuralCore(_AnimationLifecycleMixin, QWidget):
+    """A lightweight, locally painted holographic AI core (no GPU dependency)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMinimumSize(150, 150)
+        self.setMaximumHeight(220)
+        self._phase = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(60)
+        self._timer.timeout.connect(self._advance)
+
+    def _advance(self) -> None:
+        self._phase = (self._phase + 0.018) % math.tau
+        self.update()
+
+    def paintEvent(self, event: object) -> None:
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            cx, cy = self.width() / 2, self.height() / 2
+            radius = min(self.width(), self.height()) * 0.28
+            center = QPointF(cx, cy)
+            glow = QRadialGradient(center, radius * 1.9)
+            glow.setColorAt(0, QColor(74, 199, 255, 95))
+            glow.setColorAt(.5, QColor(76, 99, 235, 35))
+            glow.setColorAt(1, QColor(40, 63, 170, 0))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(glow))
+            painter.drawEllipse(center, radius * 1.9, radius * 1.9)
+            painter.save()
+            painter.translate(center)
+            for i, tilt in enumerate((-58, 0, 58)):
+                painter.save()
+                painter.rotate(tilt + math.sin(self._phase) * 7)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(QPen(QColor(111, 218, 255, 130 - i * 18), 1.1))
+                painter.drawEllipse(QRectF(-radius * 1.5, -radius * .46, radius * 3, radius * .92))
+                angle = self._phase * (1.1 + i * .3) + i * 2
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(167, 239, 255, 220))
+                painter.drawEllipse(QPointF(math.cos(angle) * radius * 1.5, math.sin(angle) * radius * .46), 2.5, 2.5)
+                painter.restore()
+            body = QRadialGradient(QPointF(-radius * .35, -radius * .45), radius * 1.7)
+            body.setColorAt(0, QColor("#d6fbff"))
+            body.setColorAt(.18, QColor("#71deff"))
+            body.setColorAt(.5, QColor("#397ed8"))
+            body.setColorAt(.8, QColor("#263d88"))
+            body.setColorAt(1, QColor("#0a163c"))
+            painter.setPen(QPen(QColor(153, 228, 255, 170), 1.2))
+            painter.setBrush(QBrush(body))
+            painter.drawEllipse(QPointF(0, 0), radius * .72, radius * .72)
+            painter.setPen(QPen(QColor(211, 248, 255, 120), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(QRectF(-radius * .5, -radius * .19, radius, radius * .38))
+            painter.restore()
         finally:
             painter.end()

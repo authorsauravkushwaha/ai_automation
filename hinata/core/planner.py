@@ -25,6 +25,7 @@ PLAN_SAFE_TOOLS = frozenset(
         "fetch_webpage",
         "list_installed_apps",
         "write_code",
+        "business_break_even",
         "set_owner_name",
         "owner_name",
         "code_inspect",

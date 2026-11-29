@@ -57,6 +57,73 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.window.mode_combo.count(), 6)
         self.assertEqual(self.window.stop_button.text(), "Emergency stop")
 
+    def test_ai_sidebar_is_responsive_and_drafts_without_running(self) -> None:
+        from PySide6.QtWidgets import QPushButton
+
+        self.window.resize(1120, 760)
+        self.window.show()
+        QApplication.processEvents()
+        self.assertTrue(self.window.ai_sidebar.isVisible())
+        website = next(button for button in self.window.ai_sidebar.findChildren(QPushButton)
+                       if "Build a website" in button.text())
+        with patch.object(self.window, "submit_text") as submit:
+            website.click()
+            self.assertEqual(self.window.input.text(), "agent: build a website for ")
+            submit.assert_not_called()
+            self.window.input.setText("My existing draft")
+            website.click()
+            self.assertEqual(self.window.input.text(), "My existing draft")
+        self.window.resize(960, 560)
+        QApplication.processEvents()
+        self.assertFalse(self.window.ai_sidebar.isVisible())
+        self.assertTrue(self.window.conversation.isVisible())
+        self.window.resize(1120, 760)
+        QApplication.processEvents()
+        self.assertTrue(self.window.ai_sidebar.isVisible())
+
+    def test_scene_animation_only_runs_while_visible(self) -> None:
+        from hinata.interface.canvas import NeuralCore, OrbLogo, SceneCanvas
+
+        widgets = [SceneCanvas(), OrbLogo(), NeuralCore()]
+        try:
+            for widget in widgets:
+                self.assertFalse(widget._timer.isActive())
+                widget.show()
+                QApplication.processEvents()
+                self.assertTrue(widget._timer.isActive())
+                widget.hide()
+                QApplication.processEvents()
+                self.assertFalse(widget._timer.isActive())
+        finally:
+            for widget in widgets:
+                widget.close()
+                widget.deleteLater()
+
+    def test_profile_labels_fit_at_minimum_window_width(self) -> None:
+        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+
+        self.window.resize(720, 560)
+        self.window.show()
+        QApplication.processEvents()
+        for combo in (self.window.mode_combo, self.window.thinking_combo):
+            option = QStyleOptionComboBox()
+            combo.initStyleOption(option)
+            field = combo.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox, option,
+                QStyle.SubControl.SC_ComboBoxEditField, combo,
+            )
+            for index in range(combo.count()):
+                with self.subTest(label=combo.itemText(index)):
+                    self.assertLessEqual(combo.fontMetrics().horizontalAdvance(combo.itemText(index)), field.width())
+
+    def test_compact_menu_keeps_secondary_controls_available(self) -> None:
+        from PySide6.QtWidgets import QPushButton
+
+        more = next(button for button in self.window.findChildren(QPushButton) if button.text().startswith("More tools"))
+        labels = [action.text() for action in more.menu().actions()]
+        for name in ("Memory", "Voice enrollment", "Tactical briefing", "System status", "Red Alert Lockdown"):
+            self.assertIn(name, labels)
+
     def test_task_review_requires_user_confirmation_and_evidence(self) -> None:
         from PySide6.QtWidgets import QMessageBox
         self.assistant.orchestrator.llm_enabled = True

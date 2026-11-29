@@ -131,6 +131,26 @@ class AutoConnectClientTests(unittest.TestCase):
         spawn.assert_not_called()
         self.assertIn("/api/chat", stub.requests)
 
+    def test_fresh_model_inventory_is_reused_without_stale_cross_turn_cache(self) -> None:
+        stub = StubOllama()
+        self.addCleanup(stub.close)
+        manager = LLMManager(OllamaConfig(host=stub.url, allow_model_fallback=False))
+        self.assertEqual(manager.chat([], "system"), "ok")
+        self.assertEqual(stub.requests, ["/api/tags", "/api/chat"])
+        # An uninstall between turns is observed on the next fresh service probe.
+        stub.models = []
+        with self.assertRaises(OllamaError):
+            manager.chat([], "system")
+        self.assertEqual(stub.requests, ["/api/tags", "/api/chat", "/api/tags"])
+
+    def test_fresh_probe_keeps_model_digest(self) -> None:
+        manager = LLMManager(OllamaConfig())
+        entries = [{"name": manager.config.model, "digest": "sha256:abcdef"}]
+        with patch.object(manager, "ensure_connected", return_value={"state": "ready", "service_ready": True, "model_entries": entries}), patch.object(manager, "_request", return_value={"message": {"content": "ok"}}) as request:
+            self.assertEqual(manager.chat([], "system"), "ok")
+        self.assertEqual(manager.last_model_identity, manager.config.model + "@sha256:abcdef")
+        self.assertEqual([call.args[0] for call in request.call_args_list], ["/api/chat"])
+
     def test_chat_asks_for_json_history_and_releases_the_model(self) -> None:
         stub = StubOllama(chat_content='{"type":"chat","content":"ok"}')
         self.addCleanup(stub.close)

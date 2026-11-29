@@ -27,6 +27,10 @@ automation.
 | Read a public webpage | `fetch webpage https://example.com` | Fetch is restricted to public HTTP(S) pages and blocks private/loopback/link-local addresses. |
 | Open an installed application | `open Spotify` or `list installed apps` | Searches configured apps, Start Menu/Desktop shortcuts, Windows registry, and packaged Start apps. |
 | Write code in a language | `write code in Rust: implement ...` | Supports 30+ languages; use `output_path` in a normal request to save inside permitted roots. |
+| Build a website | `build a website for a bakery in Documents/bakery` | Uses the approval-gated project builder and an empty destination within allowed roots. A coding model improves customization; offline output is only a starter. Review the reported checks and test the site before publishing. |
+| Draft a resume | `Help me draft a resume for a software engineer. Here are my experience and education: ...` | A local model can draft editable text from your facts and ask for missing details. Review it for accuracy; it does not automatically verify claims or save a document. |
+| Learn business basics | `Help me make money with my skills and a small budget` | A local model can help evaluate ideas, customer discovery, pricing and risks. Give your location, skills, available time and budget; verify market and legal claims independently. Earnings are never guaranteed. |
+| Calculate break-even | `break-even price 10 variable 6.25 fixed 100` | Offline, deterministic calculation: price and variable cost per unit, then fixed cost per period, in the same currency. Here break-even is 27 units per period; omitted costs and demand are not estimated. |
 | Remember your name | `My name is Saurav` or `our names are Saurav and Priya` | Stored locally; installation asks interactively when a terminal is available. Settings can change it later. |
 | Open any website | `open website google.com` or `go to https://example.com in chrome` | Opens in default or named browser; normalizes bare domains; `headless:true` validates without opening. |
 | Save autofill details | `save my identity as personal: first_name=Saurav, last_name=Kushwaha, email=saurav@example.com, phone=9876543210` | Local vault; `list my identities`, `show my profile`, `my city is Kolkata` to update one field. |
@@ -54,6 +58,56 @@ separately installed models or hardware. See the [feature details](#local-docume
 [capability matrix and gap register](docs/JARVIS_GAP_REGISTER.md),
 [roadmap](docs/STAGE_STATUS.md), and the [100-finding weakness audit](docs/WEAKNESS_AUDIT.md)
 that records every defect reproduced against this tree, its evidence, and its status.
+
+HINATA can request code in many languages, including C, Java, TypeScript, Kotlin,
+Ruby and Vue single-file components. For example: `write code in Vue: a counter`.
+An installed coding model generates task-specific code; offline output is only a
+starter, and non-Python code is not automatically verified. Language coverage and
+business advice depend on the model, not a guarantee of universal expertise.
+
+## Give HINATA an agent goal
+
+In the desktop chat, start a request with `agent:`; on the CLI use:
+
+```text
+python -m hinata goal "inspect system info"
+python -m hinata goal "build a website for a bakery in Documents/bakery"
+```
+
+The local model proposes a validated plan (or asks for clarification). Plans are
+bounded by configured budgets and delegated to registered workers; tasks and
+verification evidence can be inspected with `hinata tasks` and `hinata tasks ID`.
+In low-risk autonomy, only low-risk read-only plans run without plan approval.
+Higher-impact actions such as project creation require individual confirmation;
+ask for them separately if a multi-step plan is rejected. `SUGGEST_ONLY` previews
+without executing. A disabled or unavailable local model cannot plan a goal, and
+an invalid model response does not run actions. See [Ultron mode](docs/ULTRON_MODE.md)
+for configuration, approvals, task recovery and limits.
+
+### Speed and resource use
+
+For faster replies, choose **Think: Quick** or **Think: Off** in the desktop;
+deep and ultra modes make additional model calls and can take longer. Disabling
+Ultron restores your previous thinking setting. Keep your local model warm with
+`ollama.keep_alive` (default `5m`); set it to `0` to free memory sooner at the
+cost of reload time. Speed depends on the model and hardware; these choices do
+not change approval or permission checks. HINATA reuses the fresh model inventory
+from its connection check instead of fetching it twice per inference.
+
+## Autonomous project building
+
+For an approved `build project ... in ...` or `build a website ... in ...` request,
+HINATA can plan and generate a new project, run its Python unittest suite in the
+configured sandbox, and, if model-generated code fails tests, attempt **one**
+source-only repair and retest. It refuses test edits, new paths and changes to
+files that have drifted; a blocked sandbox or missing tests is not a pass. Review
+`repair` and `sandbox_verification` in the result. A passing generated test suite
+is not independent proof that the specification, security, accessibility, or
+website behavior is correct. Web projects without Python tests remain unverified;
+HINATA does not automatically deploy or modify an existing project. A suitable
+local coding model and working isolation are required, and offline scaffolds are
+still partial. This is bounded autonomy, not a guarantee of a fully autonomous
+engineer; approval and owner review remain important.
 
 ## Ultron mode: deeper reasoning + bounded automation
 
@@ -600,8 +654,10 @@ Without setup, `python -m hinata model fleet` prints a recommendation only; manu
 `python -m hinata model pull --fleet` is an explicit connected download, and
 `python -m hinata model apply-fleet --pack <pack_id>` applies a chosen installed
 pack. Never use `apply-fleet` before the models are actually available. You can
-also choose specific role models in `config.toml`. Roles are loaded one at a time
-(`keep_alive=0`); the fleet does not run six models in VRAM concurrently.
+also choose specific role models in `config.toml`. The coding model uses the
+configured `ollama.keep_alive` so it can remain warm for a repair; the planner
+is released after its call. HINATA-started Ollama is configured to limit loaded
+models to one, but an independently managed Ollama may use different limits.
 
 `generate image <idea> to <path.png>` and
 `build project <specification> in <empty-directory>` require owner approval,

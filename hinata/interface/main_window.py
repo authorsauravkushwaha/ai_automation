@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -30,7 +31,7 @@ from PySide6.QtWidgets import (
 from hinata import __version__
 from hinata.core.assistant import HinataAssistant
 from hinata.core.types import AssistantResponse
-from hinata.interface.canvas import OrbLogo, SceneCanvas
+from hinata.interface.canvas import NeuralCore, OrbLogo, SceneCanvas
 from hinata.interface.components import ConversationView, StatusPill, ThinkingSelector, Worker
 from hinata.interface.control_center import AgentControlCenterDialog
 from hinata.interface.dialogs import EnrollmentDialog, MemoryDialog, SettingsDialog, StatusDialog
@@ -56,6 +57,8 @@ class _MainWindowSlices(QMainWindow):
 
     if TYPE_CHECKING:  # the composer supplies all of this at runtime
         def _build_conversation(self, *args: Any, **kwargs: Any) -> Any: ...
+        def _build_sidebar(self, *args: Any, **kwargs: Any) -> Any: ...
+        def _draft_prompt(self, *args: Any, **kwargs: Any) -> Any: ...
         def _build_footer(self, *args: Any, **kwargs: Any) -> Any: ...
         def _build_header(self, *args: Any, **kwargs: Any) -> Any: ...
         def _build_indicators(self, *args: Any, **kwargs: Any) -> Any: ...
@@ -168,7 +171,7 @@ class WindowChromeMixin(_MainWindowSlices):
         self._load_ui_settings()
         self.setWindowTitle(f"HINATA {__version__} — Local AI Assistant")
         self.setMinimumSize(720, 560)
-        self.resize(920, 700)
+        self.resize(1120, 760)
         self._build_ui()
         # Apply the theme here rather than only in ``run_gui``: a window built
         # directly (tests, previews, future entry points) must not silently fall
@@ -225,7 +228,11 @@ class WindowChromeMixin(_MainWindowSlices):
         outer.setSpacing(12)
 
         self._build_header(outer)
-        self._build_conversation(outer)
+        main = QHBoxLayout()
+        main.setSpacing(12)
+        self._build_sidebar(main)
+        self._build_conversation(main)
+        outer.addLayout(main, 1)
         self._build_indicators(outer)
         self._build_input_row(outer)
         self._build_tools(outer)
@@ -246,7 +253,11 @@ class WindowChromeMixin(_MainWindowSlices):
         """Build one region of the main window into ``outer``."""
         header = QFrame()
         header.setObjectName("header")
-        header_layout = QHBoxLayout(header)
+        header_stack = QVBoxLayout(header)
+        header_stack.setContentsMargins(14, 10, 14, 10)
+        header_stack.setSpacing(8)
+        header_layout = QHBoxLayout()
+        header_stack.addLayout(header_layout)
         header_layout.addWidget(OrbLogo(header))
         title_layout = QVBoxLayout()
         title = QLabel("HINATA")
@@ -263,6 +274,16 @@ class WindowChromeMixin(_MainWindowSlices):
             "Local Ollama connection. HINATA starts it automatically and never uses a cloud model."
         )
         header_layout.addWidget(self.connection_badge)
+        control_button = QPushButton("Agent center")
+        control_button.setToolTip("Inspect tasks, plan graphs, specialist agents, workspaces, RAG, and security")
+        control_button.clicked.connect(self.open_control_center)
+        settings_button = QPushButton("Settings")
+        settings_button.clicked.connect(self.open_settings)
+        header_layout.addWidget(control_button)
+        header_layout.addWidget(settings_button)
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        header_stack.addLayout(controls)
         self.mode_combo = QComboBox()
         for mode in self.assistant.personality.choices:
             self.mode_combo.addItem(f"{mode.label} mode", mode.key)
@@ -270,13 +291,13 @@ class WindowChromeMixin(_MainWindowSlices):
         self.mode_combo.setCurrentIndex(current_index)
         self.mode_combo.setToolTip("Choose HINATA's conversational style; security permissions stay unchanged")
         self.mode_combo.currentIndexChanged.connect(self.change_personality_mode)
-        header_layout.addWidget(self.mode_combo)
+        controls.addWidget(self.mode_combo)
         self.thinking_combo = ThinkingSelector(
             self.assistant.thinking.status()["available_modes"],
             self.assistant.thinking.mode,
         )
         self.thinking_combo.currentIndexChanged.connect(self.change_thinking_mode)
-        header_layout.addWidget(self.thinking_combo)
+        controls.addWidget(self.thinking_combo)
         ultron_button = QPushButton("Ultron: on" if self.assistant.ultron_status()["enabled"] else "Ultron: off")
         ultron_button.setToolTip("Toggle the session preset. Explicit saved thinking/autonomy choices and approval/PIN checks are preserved.")
         def toggle_ultron() -> None:
@@ -286,22 +307,70 @@ class WindowChromeMixin(_MainWindowSlices):
             self.thinking_combo.setCurrentIndex(self.thinking_combo.findData(report["thinking_mode"]))
             QMessageBox.information(self, "Ultron", f"Enabled: {report['enabled']}\nAutonomy: {report['autonomy_mode']}\nApproval/PIN checks remain active.")
         ultron_button.clicked.connect(toggle_ultron)
-        header_layout.addWidget(ultron_button)
+        controls.addWidget(ultron_button)
         self.reconnect_button = QPushButton("Reconnect")
         self.reconnect_button.setToolTip("Start the local Ollama service and check the local model")
         self.reconnect_button.clicked.connect(self.reconnect_ollama)
-        header_layout.addWidget(self.reconnect_button)
-        control_button = QPushButton("Agent center")
-        control_button.setToolTip("Inspect tasks, plan graphs, specialist agents, workspaces, RAG, and security")
-        control_button.clicked.connect(self.open_control_center)
-        status_button = QPushButton("System status")
-        status_button.clicked.connect(self.open_status)
-        settings_button = QPushButton("Settings")
-        settings_button.clicked.connect(self.open_settings)
-        header_layout.addWidget(control_button)
-        header_layout.addWidget(status_button)
-        header_layout.addWidget(settings_button)
+        controls.addWidget(self.reconnect_button)
+        controls.addStretch()
         outer.addWidget(header)
+
+    def _build_sidebar(self, outer: QHBoxLayout) -> None:
+        """An ambient AI identity and editable starting points, not automatic actions."""
+        self.ai_sidebar = QFrame()
+        self.ai_sidebar.setObjectName("aiSidebar")
+        self.ai_sidebar.setFixedWidth(210)
+        layout = QVBoxLayout(self.ai_sidebar)
+        layout.setContentsMargins(17, 18, 17, 16)
+        layout.setSpacing(10)
+        eyebrow = QLabel("YOUR AI SPACE")
+        eyebrow.setObjectName("eyebrow")
+        layout.addWidget(eyebrow)
+        core = NeuralCore(self.ai_sidebar)
+        core.setAccessibleName("Animated HINATA AI core")
+        layout.addWidget(core)
+        name = QLabel("Hello, I'm Hinata.")
+        name.setObjectName("sidebarTitle")
+        layout.addWidget(name)
+        description = QLabel("Your space to think, build and explore.")
+        description.setObjectName("sidebarCopy")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+        layout.addSpacing(10)
+        label = QLabel("START WITH AN IDEA")
+        label.setObjectName("eyebrow")
+        layout.addWidget(label)
+        for title, draft in (
+            ("↗   Build a website", "agent: build a website for "),
+            ("↗   Create a résumé", "Help me create a resume for "),
+            ("↗   Explore business", "Help me explore a business idea: "),
+        ):
+            button = QPushButton(title)
+            button.setObjectName("quickAction")
+            button.setToolTip("Add a starting prompt to the message box; edit it before sending")
+            button.clicked.connect(lambda checked=False, text=draft: self._draft_prompt(text))
+            layout.addWidget(button)
+        layout.addStretch()
+        privacy = QLabel("LOCAL FIRST  /  YOUR CONTROL")
+        privacy.setObjectName("eyebrow")
+        privacy.setWordWrap(True)
+        layout.addWidget(privacy)
+        outer.addWidget(self.ai_sidebar)
+        self.ai_sidebar.setVisible(self.width() >= 950 and self.height() >= 720)
+
+    def _draft_prompt(self, text: str) -> None:
+        if self.input.text().strip():
+            self.statusBar().showMessage("Clear your current draft before choosing a starting idea.", 5000)
+            self.input.setFocus()
+            return
+        self.input.setText(text)
+        self.input.setFocus()
+        self.input.end(False)
+
+    def resizeEvent(self, event: Any) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "ai_sidebar"):
+            self.ai_sidebar.setVisible(event.size().width() >= 950 and event.size().height() >= 720)
 
     def _build_conversation(self, outer: QVBoxLayout | QHBoxLayout) -> None:
         """Build one region of the main window into ``outer``."""
@@ -357,32 +426,31 @@ class WindowChromeMixin(_MainWindowSlices):
     def _build_tools(self, outer: QVBoxLayout | QHBoxLayout) -> None:
         """Build one region of the main window into ``outer``."""
         tools = QHBoxLayout()
-        briefing_button = QPushButton("Tactical briefing")
-        briefing_button.setToolTip("Synthesize live hardware, queue, daemon, and security briefing")
-        briefing_button.clicked.connect(lambda: self.submit_text("executive briefing"))
-        speak_button = QPushButton("Speak last response")
-        speak_button.clicked.connect(lambda: self.speak_text(self.last_response_text))
-        voice_check = QPushButton("Test speaker")
-        voice_check.setToolTip("Play a short offline test and show any audio error")
-        voice_check.clicked.connect(lambda: self.speak_text(self.assistant.personality.voice_test_phrase()))
+        # Secondary controls stay accessible in a compact menu at every window size.
+        tools_label = QLabel("QUICK CONTROLS")
+        tools_label.setObjectName("eyebrow")
+        tools.addWidget(tools_label)
         self.stop_button = QPushButton("Emergency stop")
+        self.stop_button.setObjectName("danger")
         self.stop_button.setToolTip("Stop speech, microphone capture, wake listening, and request task cancellation")
         self.stop_button.clicked.connect(self.emergency_stop)
-        lockdown_button = QPushButton("Red Alert Lockdown")
-        lockdown_button.setToolTip("Immediately freeze all mutating and autonomous tools until PIN unlock")
-        lockdown_button.clicked.connect(self.quick_lockdown)
-        enroll_button = QPushButton("Voice enrollment")
-        enroll_button.clicked.connect(self.open_enrollment)
-        memory_button = QPushButton("Memory")
-        memory_button.clicked.connect(self.open_memory)
-        tools.addWidget(briefing_button)
-        tools.addWidget(speak_button)
-        tools.addWidget(voice_check)
         tools.addWidget(self.stop_button)
-        tools.addWidget(lockdown_button)
+        more = QPushButton("More tools  ▾")
+        more.setToolTip("Briefing, audio, memory and security controls")
+        menu = QMenu(more)
+        for title, callback in (
+            ("Tactical briefing", lambda: self.submit_text("executive briefing")),
+            ("Speak last response", lambda: self.speak_text(self.last_response_text)),
+            ("Test speaker", lambda: self.speak_text(self.assistant.personality.voice_test_phrase())),
+            ("Voice enrollment", self.open_enrollment),
+            ("Memory", self.open_memory),
+            ("System status", self.open_status),
+            ("Red Alert Lockdown", self.quick_lockdown),
+        ):
+            menu.addAction(title, callback)
+        more.setMenu(menu)
+        tools.addWidget(more)
         tools.addStretch()
-        tools.addWidget(enroll_button)
-        tools.addWidget(memory_button)
         outer.addLayout(tools)
 
     def _build_footer(self, outer: QVBoxLayout | QHBoxLayout) -> None:
