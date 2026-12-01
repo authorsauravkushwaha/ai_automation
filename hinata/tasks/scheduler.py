@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
+import os
 import threading
 import time
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from hinata.core.planner import AUTONOMY_MODES
@@ -54,7 +57,10 @@ class TaskScheduler:
         self._dispatch_lock = threading.Lock()
         self._worker: threading.Thread | None = None
         self._thread: threading.Thread | None = None
+        self._watch_thread: threading.Thread | None = None
+        self._watch_stop = threading.Event()
         self.last_background_error: str = ""
+        self.last_watch_error: str = ""
 
     def schedule(
         self,
@@ -325,3 +331,251 @@ class TaskScheduler:
             self._thread.join(timeout=2.0)
         if self._thread is not None and not self._thread.is_alive():
             self._thread = None
+
+    def start_watch_background(
+        self, *, files: Any, runner: Callable[[dict[str, Any]], dict[str, Any]],
+        poll_seconds: float = 5.0,
+    ) -> None:
+        """Run opted-in persistent filesystem triggers in a bounded background loop."""
+        interval = max(1.0, min(float(poll_seconds), 300.0))
+        if self._watch_thread is not None and self._watch_thread.is_alive():
+            return
+        self._watch_stop.clear()
+
+        def loop() -> None:
+            while not self._watch_stop.is_set():
+                try:
+                    self.poll_watch_triggers(files=files, runner=runner)
+                    self.last_watch_error = ""
+                except Exception as exc:
+                    self.last_watch_error = redact_text(str(exc))[:300]
+                    LOGGER.error("Background filesystem watch failed: %s", self.last_watch_error)
+                if self._watch_stop.wait(interval):
+                    break
+
+        self._watch_thread = threading.Thread(target=loop, name="hinata-watch-triggers", daemon=True)
+        self._watch_thread.start()
+
+    def stop_watch_background(self) -> None:
+        self._watch_stop.set()
+        thread = self._watch_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
+        if thread is not None and not thread.is_alive():
+            self._watch_thread = None
+
+    def reconcile_unknown_attempt(
+        self, schedule_id: str, *, outcome: str, evidence: str,
+    ) -> dict[str, Any]:
+        """Record an owner determination for an uncertain attempt without replaying it."""
+        if outcome not in {"completed", "not_applied"}:
+            raise ValueError("Reconciliation outcome must be completed or not_applied")
+        note = evidence.strip()
+        if not 20 <= len(note) <= 1000:
+            raise ValueError("Reconciliation evidence must contain 20..1000 characters")
+        schedule = self.database.fetch_one(
+            "SELECT schedule_id, run_count, last_status FROM scheduled_tasks WHERE schedule_id = ?",
+            (schedule_id,),
+        )
+        if schedule is None:
+            raise ValueError("Schedule ID does not exist")
+        attempt = self.database.fetch_one(
+            "SELECT status, review_json FROM schedule_attempts WHERE schedule_id = ? AND attempt = ?",
+            (schedule_id, int(schedule["run_count"])),
+        )
+        if str(schedule["last_status"]) != "unknown_outcome" or attempt is None or str(attempt["status"]) != "unknown_outcome":
+            raise ValueError("Only the latest unknown_outcome schedule attempt can be reconciled")
+        status = "reconciled_completed" if outcome == "completed" else "reconciled_not_applied"
+        review = {
+            "operator_reconciliation": True,
+            "outcome": outcome,
+            "evidence": redact_text(note)[:1000],
+            "replay_performed": False,
+        }
+        with self.database.connect() as conn:
+            conn.execute(
+                "UPDATE schedule_attempts SET status = ?, review_json = ? WHERE schedule_id = ? AND attempt = ? AND status = 'unknown_outcome'",
+                (status, json.dumps(review), schedule_id, int(schedule["run_count"])),
+            )
+            conn.execute(
+                "UPDATE scheduled_tasks SET enabled = 0, last_status = ?, updated_at = datetime('now') WHERE schedule_id = ? AND last_status = 'unknown_outcome'",
+                (status, schedule_id),
+            )
+        return {"schedule_id": schedule_id, "status": status, "replay_performed": False}
+
+    def recover_interrupted_attempts(self) -> list[str]:
+        """Park crashed in-flight schedule rows as unknown_outcome without replaying side effects."""
+        now = time.time()
+        recovered: list[str] = []
+        with self.database.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            stale = conn.execute(
+                "SELECT schedule_id, run_count FROM scheduled_tasks WHERE last_status = 'running'"
+            ).fetchall()
+            for row in stale:
+                sid = str(row["schedule_id"])
+                attempt = int(row["run_count"])
+                conn.execute(
+                    """UPDATE scheduled_tasks
+                       SET enabled = 0, last_status = 'unknown_outcome', updated_at = datetime('now')
+                       WHERE schedule_id = ? AND last_status = 'running'""",
+                    (sid,),
+                )
+                conn.execute(
+                    """UPDATE schedule_attempts
+                       SET finished_epoch = ?, status = 'unknown_outcome',
+                           review_json = ?
+                       WHERE schedule_id = ? AND attempt = ? AND finished_epoch IS NULL""",
+                    (
+                        now,
+                        json.dumps({"message": "Process interrupted mid-attempt; reconcile before recreating"}),
+                        sid,
+                        attempt,
+                    ),
+                )
+                recovered.append(sid)
+        return recovered
+
+    # ------------------------------------------------- proactive watch triggers
+    def register_watch_trigger(
+        self,
+        *,
+        title: str,
+        watch_path: str,
+        request_text: str,
+        files: Any,
+        autonomy_mode: str = "SUGGEST_ONLY",
+        cooldown_seconds: int = 60,
+        max_fires: int = 10,
+    ) -> str:
+        """Register an owner-approved bounded local filesystem change trigger."""
+        if not title.strip() or not request_text.strip():
+            raise ValueError("Watch trigger requires non-empty title and request_text")
+        if len(title.strip()) > 160 or len(request_text.strip()) > 2000:
+            raise ValueError("Watch trigger title/request exceeds 160/2000 characters")
+        if autonomy_mode not in AUTONOMY_MODES:
+            raise ValueError("Unsupported watch trigger autonomy mode")
+        if not 5 <= int(cooldown_seconds) <= 86400:
+            raise ValueError("cooldown_seconds must be between 5 and 86400")
+        if not 1 <= int(max_fires) <= 100:
+            raise ValueError("max_fires must be between 1 and 100")
+        resolved = files.resolve(watch_path)
+        baseline = self._compute_watch_digest(resolved)
+        trig_id = uuid.uuid4().hex[:12]
+        self.database.execute(
+            """INSERT INTO watch_triggers(
+                trigger_id, title, watch_path, request_text, autonomy_mode,
+                cooldown_seconds, max_fires, last_digest, enabled
+            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+            (
+                trig_id,
+                redact_text(title.strip())[:160],
+                str(resolved),
+                redact_text(request_text.strip())[:2000],
+                autonomy_mode,
+                int(cooldown_seconds),
+                int(max_fires),
+                baseline,
+            ),
+        )
+        return trig_id
+
+    def disable_watch_trigger(self, trigger_id: str) -> bool:
+        with self.database.connect() as conn:
+            cur = conn.execute(
+                "UPDATE watch_triggers SET enabled = 0, updated_at = datetime('now') WHERE trigger_id = ?",
+                (trigger_id,),
+            )
+            return cur.rowcount == 1
+
+    def list_watch_triggers(self, *, active_only: bool = False) -> list[dict[str, Any]]:
+        rows = self.database.fetch_all(
+            "SELECT * FROM watch_triggers "
+            + ("WHERE enabled = 1 " if active_only else "")
+            + "ORDER BY created_at DESC LIMIT 100"
+        )
+        return [redact_value(dict(r)) for r in rows]
+
+    @staticmethod
+    def _compute_watch_digest(target: Path) -> str:
+        hasher = hashlib.sha256()
+        if not target.exists():
+            return "MISSING"
+        if target.is_file():
+            st = target.stat()
+            hasher.update(f"file:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+            return hasher.hexdigest()
+        count = 0
+        for dirpath, dirnames, filenames in os.walk(target):
+            dirnames[:] = [d for d in sorted(dirnames) if not d.startswith(".") and d != "__pycache__"]
+            for fname in sorted(filenames):
+                fp = Path(dirpath) / fname
+                if fp.is_symlink():
+                    continue
+                try:
+                    st = fp.stat()
+                    rel = fp.relative_to(target).as_posix()
+                    hasher.update(f"{rel}:{st.st_size}:{st.st_mtime_ns}\n".encode("utf-8"))
+                except OSError:
+                    continue
+                count += 1
+                if count >= 500:
+                    break
+            if count >= 500:
+                break
+        return hasher.hexdigest()
+
+    def poll_watch_triggers(
+        self,
+        *,
+        files: Any,
+        runner: Callable[[dict[str, Any]], dict[str, Any]],
+        now_epoch: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Evaluate active watch triggers with cooldown and max_fires enforcement."""
+        now = float(now_epoch if now_epoch is not None else time.time())
+        rows = self.database.fetch_all("SELECT * FROM watch_triggers WHERE enabled = 1 ORDER BY rowid ASC LIMIT 25")
+        fired: list[dict[str, Any]] = []
+        for row in rows:
+            tid = str(row["trigger_id"])
+            if int(row["fire_count"]) >= int(row["max_fires"]):
+                self.disable_watch_trigger(tid)
+                continue
+            if now - float(row["last_fired_epoch"] or 0.0) < int(row["cooldown_seconds"]):
+                continue
+            try:
+                resolved = files.resolve(str(row["watch_path"]), must_exist=False)
+                current_digest = self._compute_watch_digest(resolved)
+            except Exception:
+                continue
+            if current_digest == str(row["last_digest"]):
+                continue
+            new_fires = int(row["fire_count"]) + 1
+            still_enabled = int(new_fires < int(row["max_fires"]))
+            with self.database.connect() as conn:
+                claimed = conn.execute(
+                    """UPDATE watch_triggers
+                       SET fire_count = ?, last_digest = ?, last_fired_epoch = ?,
+                           enabled = ?, updated_at = datetime('now')
+                       WHERE trigger_id = ? AND enabled = 1 AND fire_count = ?""",
+                    (new_fires, current_digest, now, still_enabled, tid, row["fire_count"]),
+                ).rowcount
+            if not claimed:
+                continue
+            outcome = runner(
+                {
+                    "schedule_id": f"watch:{tid}",
+                    "request_text": str(row["request_text"]),
+                    "autonomy_mode": str(row["autonomy_mode"]),
+                    "budget_json": "{}",
+                }
+            )
+            fired.append(
+                {
+                    "trigger_id": tid,
+                    "status": str(outcome.get("status", "unknown_outcome")),
+                    "task_id": str(outcome.get("task_id", "")),
+                    "fire_count": new_fires,
+                }
+            )
+        return fired

@@ -146,6 +146,11 @@ DEFAULT_MANIFESTS: tuple[ToolManifest, ...] = (
     ToolManifest("code_review", "1.0", "Heuristic code review (long lines, bare except, secrets, docstrings)", "read_only", "low", "idempotent", True, 15.0),
     ToolManifest("dependency_audit", "1.0", "Audit dependency manifests (requirements, pyproject, package.json)", "read_only", "low", "idempotent", True, 10.0),
     ToolManifest("dev_run_tests", "1.0", "Run pytest in workspace (network-disabled sandbox alternative is run_project_tests)", "read_only", "low", "idempotent", True, 30.0),
+    ToolManifest("iterate_project", "2.0", "Run iterative patch/test/polyglot-verify/repair loop on a sandboxed project", "local_write", "medium", "non_idempotent", False, 90.0),
+    ToolManifest("package_project", "2.1", "Build reproducible .tar.gz archive + CycloneDX SBOM + Ed25519-signed provenance manifest", "local_write", "medium", "idempotent", True, 45.0),
+    ToolManifest("verify_release", "2.0", "Verify cryptographic signature, SBOM digest, and archive member SHA-256 digests", "read_only", "low", "idempotent", True, 15.0),
+    ToolManifest("polyglot_verify", "2.0", "Run polyglot AST/DOM/schema verification across Python, JSON, TOML, HTML, CSS, JS/TS, and SVG", "read_only", "low", "idempotent", True, 15.0),
+    ToolManifest("deploy_project", "2.1", "Deploy a verified release into local staging or a pinned-SSH remote staging slot", "local_write", "medium", "non_idempotent", False, 120.0),
 )
 
 

@@ -11,10 +11,12 @@ import os
 import re
 import shutil
 import sqlite3
+import statistics
 import subprocess
 import sys
 import tempfile
 import threading
+import contextlib
 import time
 from pathlib import Path
 from typing import Any
@@ -66,8 +68,48 @@ def build_parser() -> argparse.ArgumentParser:
     ask = commands.add_parser("ask", help="Process one typed request")
     ask.add_argument("request", nargs="+", help="Natural-language or structured request")
 
-    goal = commands.add_parser("goal", help="Plan and carry out a bounded agent goal under existing approval controls")
+    goal = commands.add_parser("goal", help="Run a bounded persistent autonomous goal")
     goal.add_argument("request", nargs="+", help="Goal for the local agent")
+    goal.add_argument("--autonomy", choices=["SUGGEST_ONLY", "APPROVED_PLAN", "LOW_RISK_AUTONOMY", "OFFLINE_AUTONOMY"], default="LOW_RISK_AUTONOMY")
+    goal.add_argument("--cycles", type=int, choices=range(1, 6), default=3)
+    goal.add_argument("--compensate", action="store_true", help="Attempt drift-checked rollback after terminal failure")
+    goal.add_argument("--background", action="store_true", help="Queue this goal as a durable cancellable background run")
+    goal_runs = commands.add_parser("goal-runs", help="List, inspect, or cancel durable autonomous goal runs")
+    goal_runs.add_argument("operation", choices=["list", "status", "cancel", "approve", "deny"], default="list", nargs="?")
+    goal_runs.add_argument("--run-id", default="")
+
+    specialist = commands.add_parser("specialist", help="Run one bounded iterative specialist assignment")
+    specialist.add_argument("agent_id", help="Registered specialist ID (for example coding or testing)")
+    specialist.add_argument("request", nargs="+", help="Specialist objective")
+    specialist.add_argument("--iterations", type=int, choices=range(1, 7), default=3)
+
+    project = commands.add_parser("project", help="Use the Project Factory release pipeline")
+    project.add_argument("operation", choices=["iterate", "package", "verify", "deploy"])
+    project.add_argument("path", nargs="?", default="", help="Project root for iterate/package")
+    project.add_argument("--manifest", default="", help="Signed provenance manifest for verify/deploy")
+    project.add_argument("--public-key", default="", help="Pin a trusted Ed25519 public key for cross-installation verification")
+    project.add_argument("--staging-dir", default="", help="Approved local staging destination for deploy")
+    project.add_argument("--ssh-host", default="", help="Pinned SSH staging host (requires --ssh-user, --remote-dir, and --known-hosts)")
+    project.add_argument("--ssh-user", default="")
+    project.add_argument("--remote-dir", default="")
+    project.add_argument("--known-hosts", default="")
+    project.add_argument("--ssh-port", type=int, default=22)
+    project.add_argument("--health-check-url", default="", help="Required post-deploy health endpoint (HTTPS on SSH host, or HTTP localhost)")
+    project.add_argument("--version", default="0.1.0")
+    project.add_argument("--output-dir", default="")
+    project.add_argument("--max-rounds", type=int, choices=range(1, 6), default=3)
+
+    compensate = commands.add_parser("compensate", help="Run drift-checked compensation for a task")
+    compensate.add_argument("task_id")
+    commands.add_parser("reconcile", help="Reconcile interrupted tasks and park interrupted schedules without replay")
+    commands.add_parser("runtime", help="Show runtime DAG, benchmark, audit, budget, and release visibility")
+    watch = commands.add_parser("watch", help="Manage bounded local filesystem watch triggers")
+    watch.add_argument("operation", choices=["list", "add", "poll", "disable"])
+    watch.add_argument("--title", default="")
+    watch.add_argument("--path", default="")
+    watch.add_argument("--request", default="")
+    watch.add_argument("--id", default="")
+    watch.add_argument("--autonomy", choices=["SUGGEST_ONLY", "LOW_RISK_AUTONOMY", "OFFLINE_AUTONOMY"], default="SUGGEST_ONLY")
 
     listen = commands.add_parser("listen", help="Record and process one voice request")
     listen.add_argument("--duration", type=float, default=5.0, help="Seconds to record (0.5..30)")
@@ -101,8 +143,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     model = commands.add_parser("model", help="Inspect, profile, or download configured Ollama models")
     model.add_argument("operation", choices=["status", "pull", "hardware", "benchmark", "fleet", "apply-fleet"])
+    model.add_argument("--iterations", type=int, choices=range(1, 11), default=3,
+                       help="Measured local-model runs for `model benchmark` (1–10; default 3)")
     model.add_argument("--fleet", action="store_true", help="Pull all models in the detected Lenovo LOQ i5 fleet (large setup download)")
     model.add_argument("--pack", choices=["lenovo_loq_i5_rtx_8gb", "lenovo_loq_i5_rtx_4gb", "lenovo_loq_i5_cpu_fast"], help="Explicitly select a fleet pack when applying configuration")
+    model_key = commands.add_parser("model-key", help="Store or remove the configured compatible-provider API key in the encrypted local vault")
+    model_key.add_argument("operation", choices=["set", "status", "clear"])
     image = commands.add_parser("image", help="Inspect or explicitly download the optional local SD-Turbo image model")
     image.add_argument("operation", choices=["status", "setup"])
 
@@ -182,6 +228,9 @@ def build_parser() -> argparse.ArgumentParser:
     sc_op.add_argument("--tick", action="store_true", help="Execute one bounded scheduler tick now")
     sc_op.add_argument("--watch", action="store_true", help="Run due jobs continuously in this foreground process; Ctrl+C to stop")
     sc_op.add_argument("--disable", metavar="JOB_ID", help="Disable a scheduled job")
+    sc_op.add_argument("--reconcile-unknown", metavar="JOB_ID", help="Record an owner determination for the latest unknown-outcome attempt (never replays it)")
+    schedule.add_argument("--outcome", choices=["completed", "not_applied"], help="Owner's reconciled outcome")
+    schedule.add_argument("--evidence", default="", help="Evidence supporting reconciliation; 20..1000 characters")
     schedule.add_argument("--autonomy", choices=["SUGGEST_ONLY", "LOW_RISK_AUTONOMY", "OFFLINE_AUTONOMY"], default="SUGGEST_ONLY", help="Saved policy for --add; never grants confirmation or PIN")
     schedule.add_argument("--requires-online", action="store_true", help="Park this job while online mode is disabled")
     schedule.add_argument("--poll-seconds", type=int, choices=range(1, 301), default=5, metavar="1..300", help="Polling interval for --watch")
@@ -200,12 +249,75 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def run_hardware_benchmark(assistant: HinataAssistant, *, iterations: int = 3) -> dict[str, Any]:
+    """Collect reproducible hardware and repeated real local-model measurements."""
+    if isinstance(iterations, bool) or not isinstance(iterations, int) or not 1 <= iterations <= 10:
+        raise ValueError("Benchmark iterations must be an integer from 1 to 10")
+    if assistant.config.ollama.provider != "ollama":
+        return {
+            "available": False,
+            "error": "Hardware benchmark requires the explicitly configured local Ollama provider; no provider switch was attempted.",
+            "provider": assistant.config.ollama.provider,
+            "samples": [],
+        }
+    try:
+        hardware = assistant.hardware.detect()
+    except Exception as exc:
+        hardware = {"probe_error": type(exc).__name__}
+    recommended = hardware.get("recommended_profile", {})
+    profile_name = str(recommended.get("profile_name", "unknown"))
+    thinking_mode = {"accelerated": "deep", "balanced": "balanced"}.get(profile_name, "quick")
+    started_at_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    samples: list[dict[str, Any]] = []
+    for index in range(iterations):
+        result = assistant.llm.benchmark()
+        sample = {"iteration": index + 1, **result}
+        samples.append(sample)
+        if not result.get("available"):
+            return {
+                "available": False,
+                "provider": "ollama",
+                "hardware": hardware,
+                "recommended_thinking_mode": thinking_mode,
+                "effective_thinking_mode": assistant.thinking.mode,
+                "samples": samples,
+                "error": str(result.get("error", "Local model benchmark failed")),
+            }
+
+    def median_metric(key: str) -> float | None:
+        values = [sample.get(key) for sample in samples]
+        numeric = [float(value) for value in values if isinstance(value, (int, float)) and not isinstance(value, bool)]
+        return round(statistics.median(numeric), 2) if numeric else None
+
+    return {
+        "available": True,
+        "provider": "ollama",
+        "iterations": iterations,
+        "started_at_utc": started_at_utc,
+        "hardware": hardware,
+        "recommended_thinking_mode": thinking_mode,
+        "effective_thinking_mode": assistant.thinking.mode,
+        "model_identities": sorted({str(sample.get("model_identity", "")) for sample in samples if sample.get("model_identity")}),
+        "median": {
+            "time_to_first_token_ms": median_metric("time_to_first_token_ms"),
+            "total_latency_ms": median_metric("total_latency_ms"),
+            "estimated_tokens_per_second": median_metric("estimated_tokens_per_second"),
+        },
+        "valid_json_runs": sum(bool(sample.get("json_valid")) for sample in samples),
+        "samples": samples,
+        "interpretation": "Local measurements from this host and model only; compare repeated runs on the target device before changing profile thresholds.",
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     assistant: HinataAssistant | None = None
     try:
         config = load_config(args.config)
         if args.command == "model" and args.operation == "pull":
+            if config.ollama.provider != "ollama":
+                print("Model downloads are available only for the local Ollama provider.", file=sys.stderr)
+                return 2
             if args.fleet:
                 from hinata.core.jarvis_models import select_optimal_fleet_pack
                 from hinata.core.providers import HardwareCapabilityService
@@ -225,6 +337,30 @@ def main(argv: list[str] | None = None) -> int:
             config_path = Path(args.config or os.environ.get("HINATA_CONFIG", os.environ.get("FRIDAY_CONFIG", str(Path(__file__).resolve().parent.parent / "config.toml"))))
             backup = apply_fleet_pack(config_path, FLEET_CATALOG[args.pack])
             print(f"Applied {args.pack} to {config_path}; backup: {backup}")
+            return 0
+        if args.command == "model-key":
+            if not config.security.encrypt_at_rest:
+                print("Enable security.encrypt_at_rest = true before storing remote API credentials.", file=sys.stderr)
+                return 2
+            from hinata.database.database import Database
+            from hinata.security.local_protection import LocalVault
+            vault = LocalVault(config.data_dir, enabled=True)
+            database = Database(config.database_path, vault=vault,
+                                encryption_backend=config.security.database_encryption_backend)
+            setting_name = "secret." + config.ollama.api_key_secret_name
+            if args.operation == "set":
+                value = getpass.getpass("OpenAI-compatible API key (input hidden): ").strip()
+                if len(value) < 8 or len(value) > 4096:
+                    print("API key must contain 8..4096 characters.", file=sys.stderr)
+                    return 2
+                database.set_setting(setting_name, vault.protect_text(value, context="secret:" + config.ollama.api_key_secret_name))
+                print("API key saved encrypted in the local vault.")
+            elif args.operation == "clear":
+                database.execute("DELETE FROM settings WHERE key = ?", (setting_name,))
+                print("Stored API key removed.")
+            else:
+                print(json.dumps({"configured": bool(database.get_setting(setting_name)),
+                                  "secret_name": config.ollama.api_key_secret_name}, indent=2))
             return 0
         if args.command == "image":
             from hinata.core.local_image import (
@@ -287,10 +423,142 @@ def main(argv: list[str] | None = None) -> int:
             return emit_with_approvals(
                 assistant, assistant.process_text(" ".join(args.request)), speak=speak, wait_for_speech=True, speech_required=args.speak
             )
+        if args.command == "goal-runs":
+            if args.operation == "list":
+                print(json.dumps(assistant.orchestrator.autonomous_goal_runs(), indent=2, ensure_ascii=False))
+                return 0
+            if not args.run_id:
+                print("--run-id is required for status or cancel.", file=sys.stderr)
+                return 2
+            try:
+                if args.operation == "status":
+                    result = assistant.orchestrator.autonomous_goal_status(args.run_id)
+                    if result is None:
+                        print("Goal run not found.", file=sys.stderr)
+                        return 1
+                elif args.operation == "cancel":
+                    result = assistant.orchestrator.cancel_autonomous_goal(args.run_id)
+                else:
+                    result = assistant.orchestrator.resume_autonomous_goal(
+                        args.run_id, approved=args.operation == "approve"
+                    )
+            except ValueError as exc:
+                print(f"Goal run operation refused: {exc}", file=sys.stderr)
+                return 2
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
         if args.command == "goal":
-            return emit_with_approvals(
-                assistant, assistant.process_text("agent: " + " ".join(args.request)), speak=speak, wait_for_speech=True, speech_required=args.speak
+            objective = " ".join(args.request)
+            if args.background:
+                result = assistant.start_autonomous_goal(
+                    objective, autonomy_mode=args.autonomy, max_cycles=args.cycles
+                )
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+                return 0
+            result = assistant.run_autonomous_goal(
+                objective, autonomy_mode=args.autonomy,
+                max_cycles=args.cycles, auto_compensate_on_failure=args.compensate,
             )
+            if result.status == "AWAITING_APPROVAL":
+                from hinata.core.types import ActionRequest
+                gate = result.pending_gate
+                if result.final_task_id:
+                    plan = assistant.orchestrator.agent_runtime._restore_plan(
+                        result.final_task_id, allow_confirm=True
+                    )
+                    approval_response = AssistantResponse(
+                        result.summary, False, "plan_confirmation_required",
+                        data={"task_id": result.final_task_id}, plan_actions=list(plan.steps),
+                    )
+                    approval_status = emit_with_approvals(
+                        assistant, approval_response, speak=speak,
+                        wait_for_speech=True, speech_required=args.speak,
+                    )
+                    approved_task = assistant.tasks.get(result.final_task_id) or {}
+                    if approved_task.get("state") in {"CANCELLED", "AWAITING_APPROVAL"}:
+                        return approval_status or 1
+                    result = assistant.run_autonomous_goal(
+                        objective, autonomy_mode=args.autonomy, max_cycles=args.cycles,
+                        task_id=result.final_task_id, skip_clarification=True,
+                        auto_compensate_on_failure=args.compensate,
+                    )
+                elif gate.get("kind") == "action_confirmation":
+                    request = ActionRequest(str(gate.get("tool", "")), dict(gate.get("arguments") or {}))
+                    action_response = assistant.orchestrator.request_action(request)
+                    approval_status = emit_with_approvals(
+                        assistant, action_response, speak=speak,
+                        wait_for_speech=True, speech_required=args.speak,
+                    )
+                    return approval_status
+            print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
+            return 0 if result.accepted else (2 if result.status in {"AWAITING_APPROVAL", "NEEDS_CLARIFICATION", "VERIFYING_UNCONFIRMED"} else 1)
+        if args.command == "specialist":
+            result = assistant.run_specialist_goal(
+                agent_id=args.agent_id, objective=" ".join(args.request),
+                max_iterations=args.iterations,
+            )
+            print(json.dumps(result, indent=2, ensure_ascii=False, default=str))
+            return 0 if result.get("success") else 1
+        if args.command == "project":
+            from hinata.core.types import ActionRequest
+            if args.operation == "iterate":
+                tool, values = "iterate_project", {"path": args.path, "max_rounds": args.max_rounds}
+            elif args.operation == "package":
+                tool, values = "package_project", {"path": args.path, "version": args.version, "output_dir": args.output_dir}
+            elif args.operation == "verify":
+                values = {"manifest_path": args.manifest}
+                if args.public_key:
+                    values["trusted_public_key"] = args.public_key
+                tool = "verify_release"
+            else:
+                values = {"manifest_path": args.manifest}
+                if args.ssh_host:
+                    values.update({"ssh_host": args.ssh_host, "ssh_user": args.ssh_user,
+                                   "remote_dir": args.remote_dir, "known_hosts_path": args.known_hosts,
+                                   "ssh_port": args.ssh_port,
+                                   "health_check_url": args.health_check_url})
+                elif args.staging_dir:
+                    values["staging_dir"] = args.staging_dir
+                else:
+                    print("Deploy requires --staging-dir or the complete pinned SSH options.", file=sys.stderr)
+                    return 2
+                tool = "deploy_project"
+            try:
+                response = assistant.orchestrator.request_action(
+                    ActionRequest(tool, values), source="text"
+                )
+            except Exception as exc:
+                print(f"Project operation failed safely: {exc}", file=sys.stderr)
+                return 1
+            return emit_with_approvals(assistant, response, speak=speak, wait_for_speech=True, speech_required=args.speak)
+        if args.command == "compensate":
+            print(json.dumps(assistant.orchestrator.compensate_task(args.task_id), indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "reconcile":
+            report = {
+                "tasks": assistant.tasks.recover_on_startup(),
+                "schedule_attempts": assistant.orchestrator.task_scheduler.recover_interrupted_attempts(),
+            }
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "runtime":
+            print(json.dumps(assistant.runtime_observability_snapshot(), indent=2, ensure_ascii=False, default=str))
+            return 0
+        if args.command == "watch":
+            scheduler = assistant.orchestrator.task_scheduler
+            if args.operation == "add":
+                trigger_id = assistant.orchestrator.register_watch_trigger(
+                    title=args.title, watch_path=args.path, request_text=args.request,
+                    autonomy_mode=args.autonomy,
+                )
+                print(json.dumps({"trigger_id": trigger_id, "state": "enabled"}, indent=2))
+            elif args.operation == "poll":
+                print(json.dumps(assistant.orchestrator.poll_watch_triggers(), indent=2, ensure_ascii=False))
+            elif args.operation == "disable":
+                print(json.dumps({"trigger_id": args.id, "disabled": scheduler.disable_watch_trigger(args.id)}, indent=2))
+            else:
+                print(json.dumps(scheduler.list_watch_triggers(), indent=2, ensure_ascii=False))
+            return 0
         if args.command == "listen":
             voice, response = assistant.process_voice(args.duration)
             print(f"You (voice/{voice.speaker_status}): {voice.text}")
@@ -348,10 +616,16 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(assistant.hardware.detect(), indent=2))
                 return 0
             if args.operation == "benchmark":
-                print(json.dumps(assistant.llm.benchmark(), indent=2))
-                return 0
-            # status: connect (starting the service if needed) so the report is real.
-            report = assistant.llm.ensure_connected()
+                try:
+                    report = run_hardware_benchmark(assistant, iterations=args.iterations)
+                except ValueError as exc:
+                    print(json.dumps({"available": False, "error": str(exc)}, indent=2), file=sys.stderr)
+                    return 2
+                print(json.dumps(report, indent=2, ensure_ascii=False))
+                return 0 if report.get("available") else 2
+            # Local status may start Ollama; remote status is configuration-only to avoid an unsolicited network request.
+            report = (assistant.llm.ensure_connected() if assistant.config.ollama.provider == "ollama"
+                      else assistant.llm.connect_status())
             print(json.dumps({**report, "tags": assistant.llm.status()}, indent=2))
             return 0
         if args.command == "agents":
@@ -375,9 +649,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(assistant.thinking_status(), indent=2))
                 return 0
             resolved = assistant.set_thinking_mode(args.mode)
+            current_thinking = assistant.thinking_status()
             thinking_report: dict[str, Any] = {
                 "mode": resolved,
-                "active": assistant.orchestrator.thinking_active,
+                "active": current_thinking["enabled"],
+                "configured": current_thinking["configured_enabled"],
+                "availability": current_thinking["availability"],
             }
             if args.remember:
                 thinking_report["persisted"] = persist_thinking_mode(assistant.config, resolved)
@@ -518,6 +795,19 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 print(json.dumps({"schedule_id": sched_id, "title": args.add}, indent=2, ensure_ascii=False))
                 return 0
+            if args.reconcile_unknown:
+                if not args.outcome:
+                    print("--outcome completed|not_applied is required with --reconcile-unknown.", file=sys.stderr)
+                    return 2
+                try:
+                    result = assistant.scheduler.reconcile_unknown_attempt(
+                        args.reconcile_unknown, outcome=args.outcome, evidence=args.evidence
+                    )
+                except ValueError as exc:
+                    print(f"Reconciliation refused: {exc}", file=sys.stderr)
+                    return 2
+                print(json.dumps(result, indent=2))
+                return 0
             if args.disable:
                 ok = assistant.scheduler.cancel(args.disable)
                 print(f"Scheduled job {args.disable} disabled." if ok else "Schedule ID not found.")
@@ -627,68 +917,147 @@ def main(argv: list[str] | None = None) -> int:
             assistant.close()
 
 
-def persist_thinking_mode(config: Any, mode: str) -> str:
-    """Write ``thinking.mode`` into config.toml, preserving every other setting.
+@contextlib.contextmanager
+def _configuration_write_lock(config_path: Path, timeout_seconds: float = 5.0):
+    """Cross-process advisory lock; kernel lock ownership is released on process death."""
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = config_path.with_name(config_path.name + ".lock")
+    if lock_path.is_symlink():
+        raise ConfigError("Refusing to use a symlinked configuration lock")
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(lock_path, flags, 0o600)
+    except OSError as exc:
+        raise ConfigError(f"Cannot open configuration lock {lock_path}: {exc}") from exc
+    deadline = time.monotonic() + max(0.1, timeout_seconds)
+    acquired = False
+    lock_module: Any = None
+    try:
+        import stat
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ConfigError("Configuration lock is not a regular file")
+        if os.name == "nt":
+            import msvcrt
+            lock_module = msvcrt
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b"\0")
+                os.fsync(fd)
+            while True:
+                try:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    acquired = True
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise ConfigError("Timed out waiting for configuration writer lock")
+                    time.sleep(0.025)
+        else:
+            import fcntl
+            lock_module = fcntl
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    acquired = True
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise ConfigError("Timed out waiting for configuration writer lock")
+                    time.sleep(0.025)
+        yield
+    finally:
+        if acquired:
+            try:
+                if os.name == "nt":
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    lock_module.locking(fd, lock_module.LK_UNLCK, 1)
+                else:
+                    lock_module.flock(fd, lock_module.LOCK_UN)
+            except OSError:
+                pass
+        os.close(fd)
 
-    This is an explicit owner action; a model can never rewrite configuration.
-    Returns the path written.  A missing section is appended, and a malformed
-    file is refused rather than clobbered.
+
+def persist_thinking_mode(config: Any, mode: str) -> str:
+    """Atomically persist an explicit owner-selected thinking mode.
+
+    The loaded ``source_path`` wins over environment/default paths. A per-file
+    OS lock serializes writers across processes, while atomic replacement keeps
+    the previous valid TOML intact if a process exits during a write.
     """
     import tomllib
 
-    config_path = getattr(config, "source_path", None) or Path(
-        os.environ.get(
-            "HINATA_CONFIG",
-            os.environ.get(
-                "FRIDAY_CONFIG", str(Path(__file__).resolve().parent.parent / "config.toml")
-            ),
-        )
-    )
-    text = ""
-    if config_path.exists():
-        text = config_path.read_text(encoding="utf-8")
-        try:
-            tomllib.loads(text)
-        except tomllib.TOMLDecodeError as exc:
-            raise ConfigError(f"Refusing to rewrite malformed {config_path}: {exc}") from exc
     if mode not in {"off", "quick", "balanced", "deep", "ultra"}:
         raise ConfigError("Unsupported thinking mode")
-    original = text
-    quoted = f'"{mode}"'
-    section = re.search(r"(?ms)^[ \t]*\[thinking\][^\n]*\n.*?(?=^[ \t]*\[|\Z)", text)
-    if section:
-        block = section.group(0)
-        if re.search(r"(?m)^[ \t]*mode\s*=", block):
-            updated = re.sub(r"(?m)^[ \t]*mode\s*=[^\n]*", f"mode = {quoted}", block, count=1)
-        else:
-            updated = block.rstrip("\n") + f"\nmode = {quoted}\n"
-        text = text[: section.start()] + updated + text[section.end():]
-    else:
-        text = text.rstrip("\n") + f"\n\n[thinking]\nmode = {quoted}\n"
+    config_path = Path(getattr(config, "source_path", None) or os.environ.get(
+        "HINATA_CONFIG", os.environ.get(
+            "FRIDAY_CONFIG", str(Path(__file__).resolve().parent.parent / "config.toml")
+        )
+    )).expanduser()
     config_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        persisted = tomllib.loads(text)
-        if persisted.get("thinking", {}).get("mode") != mode:
-            raise ConfigError("Cannot safely update this TOML layout")
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError("Refusing to write invalid TOML") from exc
-    fd, temporary = tempfile.mkstemp(prefix=".hinata-config-", dir=config_path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
-        if (config_path.read_text(encoding="utf-8") if config_path.exists() else "") != original:
-            raise ConfigError("Configuration changed concurrently; retry")
-        os.replace(temporary, config_path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    if config_path.is_symlink():
+        raise ConfigError("Refusing to rewrite a symlinked configuration file")
+
+    with _configuration_write_lock(config_path):
+        text = ""
+        if config_path.exists():
+            text = config_path.read_text(encoding="utf-8")
+            try:
+                tomllib.loads(text)
+            except tomllib.TOMLDecodeError as exc:
+                raise ConfigError(f"Refusing to rewrite malformed {config_path}: {exc}") from exc
+        original = text
+        quoted = f'"{mode}"'
+        section = re.search(r"(?ms)^[ \t]*\[thinking\][^\n]*\n.*?(?=^[ \t]*\[|\Z)", text)
+        if section:
+            block = section.group(0)
+            if re.search(r"(?m)^[ \t]*mode\s*=", block):
+                updated = re.sub(r"(?m)^[ \t]*mode\s*=[^\n]*", f"mode = {quoted}", block, count=1)
+            else:
+                updated = block.rstrip("\n") + f"\nmode = {quoted}\n"
+            text = text[: section.start()] + updated + text[section.end():]
+        else:
+            text = text.rstrip("\n") + f"\n\n[thinking]\nmode = {quoted}\n"
+        try:
+            persisted = tomllib.loads(text)
+            if persisted.get("thinking", {}).get("mode") != mode:
+                raise ConfigError("Cannot safely update this TOML layout")
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError("Refusing to write invalid TOML") from exc
+
+        prefix = f".hinata-config-{config_path.name}-"
+        with os.scandir(config_path.parent) as entries:
+            for entry in entries:
+                if (entry.name.startswith(prefix) and entry.name.endswith(".tmp")
+                        and entry.is_file(follow_symlinks=False)):
+                    try:
+                        Path(entry.path).unlink()
+                    except OSError:
+                        pass
+        fd, temporary = tempfile.mkstemp(prefix=prefix, suffix=".tmp", dir=config_path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(text)
+                stream.flush()
+                os.fsync(stream.fileno())
+            current = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
+            if current != original or config_path.is_symlink():
+                raise ConfigError("Configuration changed concurrently; retry")
+            os.replace(temporary, config_path)
+            if os.name != "nt":
+                directory_fd = os.open(config_path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
     try:
         config.thinking.mode = mode
+        config.explicit_thinking_mode = True
     except Exception:
         pass
     return str(config_path)
-
 
 def desktop_import_error(exc: ImportError | OSError) -> str:
     """Distinguish a missing Python package from a missing native Qt dependency."""
@@ -780,6 +1149,7 @@ def emit_with_approvals(
                 response.plan_actions,
                 task_id=response.data.get("task_id"),
                 source=source,
+                confirmed_plan=True,
                 speaker_match=getattr(voice, "speaker_match", None),
                 speaker_required=getattr(voice, "speaker_required", False),
             )
@@ -824,8 +1194,15 @@ def emit_with_approvals(
 
 
 def connect_local_model(assistant: HinataAssistant) -> None:
-    """Best-effort: start the loopback Ollama service before the first request."""
+    """Prepare the explicitly selected model provider without silent network fallback."""
     if not assistant.orchestrator.llm_enabled:
+        return
+    if assistant.config.ollama.provider == "openai_compatible":
+        status = assistant.llm.status()
+        if status.get("available"):
+            print(f"OpenAI-compatible provider configured: {status.get('model')}")
+        else:
+            print("Remote model is configured but unavailable; check online mode and `hinata model-key status`.")
         return
     report = assistant.llm.ensure_connected()
     state = report.get("state")
@@ -1095,10 +1472,11 @@ def doctor(assistant: HinataAssistant) -> int:
         print("WARNING: Windows app, volume, typing, SAPI, and desktop tests require Windows 11.")
     print("System:", json.dumps(SystemInfo().snapshot()))
     connection = assistant.llm.connect_status()
-    print("Ollama connection:", connection.get("state"), "-", connection.get("guidance") or "ok")
+    print("Model provider connection:", connection.get("state"), "-", connection.get("guidance") or "ok")
     model = assistant.llm.status()
-    print("Ollama:", "available" if model["available"] else f"unavailable ({model.get('error', '')})")
-    print("Configured model:", assistant.config.ollama.model, "installed:", model["installed"])
+    print("Model provider:", "available" if model["available"] else f"unavailable ({model.get('error', '')})")
+    configured = assistant.config.ollama.api_model if assistant.config.ollama.provider == "openai_compatible" else assistant.config.ollama.model
+    print("Configured model:", configured, "ready:", model.get("available", False))
     print("Optional PySide6:", desktop_status())
     for package in ("faster_whisper", "sounddevice", "pyttsx3", "resemblyzer", "openwakeword"):
         print(f"Optional {package}:", "installed" if importlib.util.find_spec(package) else "not installed")

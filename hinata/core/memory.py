@@ -406,18 +406,40 @@ class Memory:
         namespace_allowlist: set[str] | None = None,
         limit: int = 6,
     ) -> list[dict[str, Any]]:
-        """Hybrid lexical + optional semantic retrieval over approved structured memories with explanation."""
+        """Corpus-wide lexical + optional semantic retrieval over approved structured memories."""
         terms = [t for t in re.findall(r"\w+", query.casefold()) if len(t) > 2][:16]
         if not terms:
             return []
-        rows = self.database.fetch_all(
-            """SELECT memory_id, memory_type, namespace, scope, content, provenance,
+
+        term_clauses: list[str] = []
+        term_params: list[Any] = []
+        for term in terms:
+            escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pattern = f"%{escaped}%"
+            term_clauses.append("(LOWER(content) LIKE ? ESCAPE char(92) OR normalized_key LIKE ? ESCAPE char(92))")
+            term_params.extend([pattern, pattern])
+
+        ns_clause = ""
+        if namespace_allowlist is not None:
+            if not namespace_allowlist:
+                return []
+            placeholders = ",".join("?" for _ in namespace_allowlist)
+            ns_clause = f" AND namespace IN ({placeholders})"
+            term_params.extend(sorted(namespace_allowlist))
+
+        # Corpus-wide lexical match: finds matching older records even beyond 200 rows.
+        lexical_rows = self.database.fetch_all(
+            f"""SELECT memory_id, memory_type, namespace, scope, content, provenance,
                confidence, vector_json, embedding_model, created_at
                FROM memory_records
                WHERE approval_status = 'approved' AND superseded_by = ''
                AND (expires_at IS NULL OR expires_at > datetime('now'))
-               ORDER BY updated_at DESC LIMIT 200"""
+               AND ({' OR '.join(term_clauses)}){ns_clause}
+               ORDER BY confidence DESC, updated_at DESC LIMIT 400""",
+            tuple(term_params),
         )
+
+        rows_by_id = {str(r["memory_id"]): r for r in lexical_rows}
         query_vec: list[float] | None = None
         active_embed_id = ""
         if self.embeddings is not None:
@@ -426,9 +448,23 @@ class Memory:
                 query_vec = self.embeddings.embed([query])[0]
             except Exception:
                 query_vec = None
+        if query_vec:
+            vec_rows = self.database.fetch_all(
+                """SELECT memory_id, memory_type, namespace, scope, content, provenance,
+                   confidence, vector_json, embedding_model, created_at
+                   FROM memory_records
+                   WHERE approval_status = 'approved' AND superseded_by = ''
+                   AND vector_json <> ''
+                   AND (expires_at IS NULL OR expires_at > datetime('now'))
+                   ORDER BY updated_at DESC LIMIT 250"""
+            )
+            for vrow in vec_rows:
+                if namespace_allowlist is not None and vrow["namespace"] not in namespace_allowlist:
+                    continue
+                rows_by_id.setdefault(str(vrow["memory_id"]), vrow)
 
         scored: list[dict[str, Any]] = []
-        for row in rows:
+        for row in rows_by_id.values():
             if namespace_allowlist is not None and row["namespace"] not in namespace_allowlist:
                 continue
             words = set(re.findall(r"\w+", str(row["content"]).casefold()))
@@ -442,7 +478,9 @@ class Memory:
                         sem_score = max(0.0, sum(a * b for a, b in zip(vec, query_vec, strict=True)))
                 except (ValueError, TypeError):
                     sem_score = 0.0
-            combined = round(0.6 * lex_score + 0.4 * sem_score, 4) if query_vec else round(lex_score, 4)
+            conf_weight = 0.85 + 0.15 * max(0.0, min(1.0, float(row.get("confidence") or 1.0)))
+            raw_combined = (0.6 * lex_score + 0.4 * sem_score) if query_vec else lex_score
+            combined = round(raw_combined * conf_weight, 4)
             if combined <= 0.0:
                 continue
             reason = (
@@ -470,6 +508,117 @@ class Memory:
                 (item["memory_id"],),
             )
         return selected
+
+    def record_task_experience(
+        self,
+        *,
+        task_id: str,
+        objective: str,
+        outcome: str,
+        tools_used: list[str],
+        verified: bool,
+        evidence_summary: str = "",
+        failure_diagnosis: str = "",
+        resolution_note: str = "",
+        project_id: str = "",
+    ) -> dict[str, str]:
+        """Persist redacted episodic, project, and procedural experience from completed/failed goals."""
+        recorded: dict[str, str] = {}
+        tools_label = ", ".join(tools_used[:12]) if tools_used else "none"
+        summary_parts = [f"Tools: [{tools_label}]"]
+        if failure_diagnosis.strip():
+            summary_parts.append(f"Diagnosis: {failure_diagnosis.strip()[:300]}")
+        if resolution_note.strip():
+            summary_parts.append(f"Resolution: {resolution_note.strip()[:300]}")
+        ep_id = self.record_episode(
+            task_id=task_id,
+            objective=objective[:300],
+            outcome=outcome,
+            summary=" | ".join(summary_parts),
+            evidence=evidence_summary[:400],
+        )
+        recorded["episodic_id"] = ep_id
+
+        if verified and tools_used:
+            proc_text = redact_text(
+                f"Verified goal pattern for '{objective[:180]}': steps [{tools_label}] -> {evidence_summary[:220] or 'postconditions verified'}"
+            )[:1200]
+            proc_key = "proc:verified:" + hashlib.sha256(
+                f"{objective.strip().casefold()}|{tools_label}".encode("utf-8")
+            ).hexdigest()[:16]
+            try:
+                proc_res = self.propose_record(
+                    memory_type="procedural",
+                    content=proc_text,
+                    normalized_key=proc_key,
+                    namespace="procedures",
+                    scope="verified_goals",
+                    provenance="verified_task_runtime",
+                    confidence=0.92,
+                    verification_status="verified",
+                    approval_status="approved",
+                    task_id=task_id,
+                    project_id=project_id,
+                )
+                recorded["procedural_id"] = str(proc_res["memory_id"])
+            except MemoryPolicyError:
+                pass
+
+        if project_id.strip():
+            proj_text = redact_text(
+                f"Project {project_id} iteration ({outcome}): {objective[:200]} | {' | '.join(summary_parts)}"
+            )[:1200]
+            proj_key = f"proj:{project_id.strip().casefold()}:task:{task_id[:16]}"
+            try:
+                proj_res = self.propose_record(
+                    memory_type="project",
+                    content=proj_text,
+                    normalized_key=proj_key,
+                    namespace="project",
+                    scope=project_id.strip()[:64],
+                    provenance="project_runtime",
+                    confidence=0.95 if verified else 0.75,
+                    verification_status="verified" if verified else "observed",
+                    approval_status="approved",
+                    task_id=task_id,
+                    project_id=project_id,
+                )
+                recorded["project_memory_id"] = str(proj_res["memory_id"])
+            except MemoryPolicyError:
+                pass
+        return recorded
+
+    def retrieve_experience_for_goal(
+        self, objective: str, *, project_id: str = "", limit: int = 5
+    ) -> list[dict[str, Any]]:
+        """Retrieve relevant past episodes, procedural patterns, and project context for planning."""
+        namespaces = {"episodes", "procedures", "project", "user"}
+        hits = self.retrieve_relevant(objective, namespace_allowlist=namespaces, limit=limit)
+        if project_id.strip():
+            proj_rows = self.database.fetch_all(
+                """SELECT memory_id, memory_type, namespace, content, provenance, created_at
+                   FROM memory_records
+                   WHERE memory_type = 'project' AND project_id = ?
+                   AND approval_status = 'approved' AND superseded_by = ''
+                   ORDER BY updated_at DESC LIMIT 3""",
+                (project_id.strip(),),
+            )
+            seen = {str(h["memory_id"]) for h in hits}
+            for prow in proj_rows:
+                if str(prow["memory_id"]) not in seen:
+                    hits.append(
+                        {
+                            "memory_id": prow["memory_id"],
+                            "memory_type": prow["memory_type"],
+                            "namespace": prow["namespace"],
+                            "content": prow["content"],
+                            "provenance": prow["provenance"],
+                            "score": 1.0,
+                            "why_retrieved": f"Direct project memory ({project_id})",
+                            "created_at": prow["created_at"],
+                        }
+                    )
+        return hits[: max(1, min(limit, 12))]
 
     def search(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         limit = max(1, min(limit, 50))

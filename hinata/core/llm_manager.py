@@ -1,8 +1,8 @@
-"""Loopback-only Ollama client with automatic local-service connection.
+"""Local Ollama client plus an explicit, allowlisted OpenAI-compatible chat backend.
 
-The client never contacts a remote AI host.  Before a model request it makes sure
-the local Ollama runtime is answering and that a model is actually available, so a
-normal install works even when the installer's service was not started yet.
+Ollama remains loopback-only and auto-connects locally. Remote inference never acts as
+an automatic fallback: configuration must opt into online mode, pin an HTTPS host, and
+resolve its API key from encrypted local storage.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from hinata.core.ollama_service import (
 )
 from hinata.core.providers import (
     ContextManager,
+    ModelBenchmarkStore,
     ModelCapabilities,
     ModelRouter,
     StructuredObservation,
@@ -60,8 +61,16 @@ class ModelUnavailableError(OllamaError):
 
 
 class LLMManager:
-    def __init__(self, config: OllamaConfig, service: OllamaService | None = None) -> None:
+    def __init__(
+        self, config: OllamaConfig, service: OllamaService | None = None, *,
+        secret_resolver: Callable[[str], str | None] | None = None,
+        online_mode_enabled: bool = False,
+        allowed_online_domains: list[str] | None = None,
+    ) -> None:
         config.validate()
+        self._secret_resolver = secret_resolver
+        self._online_mode_enabled = bool(online_mode_enabled)
+        self._allowed_online_domains = {str(domain).lower().rstrip(".") for domain in (allowed_online_domains or [])}
         if config.hardware_profile == "lenovo_loq_i5":
             from hinata.core.jarvis_models import select_optimal_fleet_pack
             from hinata.core.providers import HardwareCapabilityService
@@ -263,6 +272,9 @@ class LLMManager:
 
     def connect_status(self) -> dict[str, Any]:
         """Cheap, non-starting status probe for status bars and diagnostics."""
+        if self.config.provider == "openai_compatible":
+            return {"state": "configured" if self._online_mode_enabled else "blocked_offline",
+                    "provider": "openai_compatible", "model": self.config.api_model}
         self._service.use_base_url(self.base_url)
         return self._service.quick_status()
 
@@ -316,6 +328,13 @@ class LLMManager:
         return validated
 
     def capabilities(self, model: str | None = None) -> ModelCapabilities:
+        if self.config.provider == "openai_compatible":
+            target = model or self.config.api_model
+            return ModelCapabilities(
+                model_name=target, provider="openai_compatible", context_length=self.config.context_tokens,
+                supports_json_mode=True, supports_native_tools=False, supports_streaming=False,
+                supports_embeddings=False, supports_cancellation=True, max_concurrency=1,
+            )
         target = model or self.config.model or "default"
         lower = target.lower()
         is_embed = "embed" in lower
@@ -425,6 +444,14 @@ class LLMManager:
         return self._resolved_model
 
     def status(self) -> dict[str, Any]:
+        if self.config.provider == "openai_compatible":
+            from urllib.parse import urlsplit
+            endpoint_host = urlsplit(self.config.api_base_url).hostname or ""
+            has_key = bool(self._secret_resolver and self._secret_resolver(self.config.api_key_secret_name))
+            return {"available": bool(self._online_mode_enabled and (has_key or endpoint_host in {"localhost", "127.0.0.1", "::1"})),
+                    "provider": "openai_compatible", "model": self.config.api_model,
+                    "installed": True, "models": [self.config.api_model], "host": endpoint_host,
+                    "api_key_configured": has_key}
         try:
             result = self._request("/api/tags", timeout=2)
         except OllamaError as exc:
@@ -573,6 +600,99 @@ class LLMManager:
         finally:
             self._concurrency_semaphore.release()
 
+    def _remote_chat(self, messages: list[dict[str, str]], system: str, *, format: str | None,
+                     num_predict: int | None, cancel_token: CancellationToken | None) -> str:
+        from urllib.parse import urlsplit
+        from hinata.automation.web_search import is_safe_public_url
+        from hinata.security.net_guards import build_loopback_opener, build_public_web_opener
+
+        if not self._online_mode_enabled:
+            raise OllamaError("Remote model inference is disabled until security.online_mode_enabled is explicitly enabled")
+        endpoint = self.config.api_base_url.rstrip("/") + "/chat/completions"
+        parsed = urlsplit(endpoint)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        loopback = host in {"localhost", "127.0.0.1", "::1"}
+        headers = {"Content-Type": "application/json"}
+        if not loopback:
+            if parsed.scheme != "https" or host not in self._allowed_online_domains:
+                raise OllamaError("Remote model endpoint is not HTTPS or is outside the explicit online-domain allowlist")
+            def check_url(url: str) -> None:
+                target = urlsplit(url)
+                if (not is_safe_public_url(url, resolve=False)
+                        or (target.hostname or "").lower().rstrip(".") != host
+                        or target.scheme != "https"):
+                    raise OllamaError("Unsafe remote-model endpoint or redirect")
+
+            opener = build_public_web_opener(check_url, follow_redirects=False)
+            api_key = self._secret_resolver(self.config.api_key_secret_name) if self._secret_resolver else None
+            if not api_key:
+                raise OllamaError("Remote model API key is missing; configure it with `hinata model-key set`")
+            if len(api_key) > 8192 or "\r" in api_key or "\n" in api_key:
+                raise OllamaError("Stored remote model API key is malformed")
+            headers["Authorization"] = "Bearer " + api_key
+        else:
+            opener = build_loopback_opener()
+            api_key = self._secret_resolver(self.config.api_key_secret_name) if self._secret_resolver else None
+            if api_key:
+                if len(api_key) > 8192 or "\r" in api_key or "\n" in api_key:
+                    raise OllamaError("Stored local model API key is malformed")
+                headers["Authorization"] = "Bearer " + api_key
+        if cancel_token is not None:
+            cancel_token.check()
+            cancel_token.on_cancel(self.cancel_active_request)
+        payload: dict[str, Any] = {
+            "model": self.config.api_model,
+            "messages": [{"role": "system", "content": system}, *messages],
+            "temperature": self.config.temperature,
+            "max_tokens": max(16, min(int(num_predict or self.config.max_tokens), 4096)),
+            "stream": False,
+        }
+        if format == "json":
+            payload["response_format"] = {"type": "json_object"}
+        budget = CURRENT_BUDGET.get()
+        timeout = float(self.config.timeout_seconds)
+        if budget is not None:
+            budget.check_limits()
+            budget.record_model_call(tokens=max(1, len(json.dumps(payload).encode("utf-8")) // 4) + payload["max_tokens"])
+            timeout = min(timeout, budget.remaining_seconds())
+            if timeout < 1.0:
+                raise OllamaError("Model-call budget is exhausted")
+        request = urllib.request.Request(endpoint, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        response = None
+        try:
+            response = opener.open(request, timeout=timeout)
+            with self._response_lock:
+                self._active_response = response
+                self._active_responses["remote"] = response
+            raw = response.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise OllamaError("Remote model response exceeded the 2 MB response limit")
+            result = json.loads(raw.decode("utf-8"))
+            content = result["choices"][0]["message"]["content"]
+        except OllamaError:
+            raise
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            if cancel_token is not None and cancel_token.is_cancelled:
+                cancel_token.check()
+            # Do not include request headers, body, or server error text (which can echo secrets).
+            raise OllamaError(f"OpenAI-compatible inference failed: {type(exc).__name__}") from exc
+        finally:
+            if response is not None:
+                try:
+                    response.close()
+                except OSError:
+                    pass
+            with self._response_lock:
+                self._active_responses.pop("remote", None)
+                if self._active_response is response:
+                    self._active_response = None
+        if cancel_token is not None:
+            cancel_token.check()
+        if not isinstance(content, str) or not content.strip():
+            raise OllamaError("Remote model returned no assistant text")
+        self._last_model_identity = f"{self.config.api_model}@{host}"
+        return content.strip()
+
     def chat(
         self,
         messages: list[dict[str, str]],
@@ -589,6 +709,9 @@ class LLMManager:
         with self._inference_slot(cancel_token):
             if cancel_token is not None:
                 cancel_token.check()
+            if self.config.provider == "openai_compatible":
+                return self._remote_chat(messages, system, format=format, num_predict=num_predict,
+                                         cancel_token=cancel_token)
             model, report = self._prepare_model(connect=connect, pull_missing=pull_missing, role=role)
             payload: dict[str, Any] = {
                 "model": model,
@@ -639,6 +762,13 @@ class LLMManager:
             if cancel_token is not None:
                 cancel_token.check()
                 cancel_token.on_cancel(lambda: self.cancel_active_request(gen_id))
+            if self.config.provider == "openai_compatible":
+                text = self._remote_chat(messages, system, format=format, num_predict=num_predict,
+                                         cancel_token=cancel_token)
+                if on_token is not None:
+                    on_token(text)
+                yield text
+                return
             model, report = self._prepare_model(connect=connect, pull_missing=False, role=role)
             payload: dict[str, Any] = {
                 "model": model,
@@ -899,7 +1029,15 @@ Select one of these forms:
             return strip_reasoning_traces(raw_reply)
         return raw_reply
 
-    def benchmark(self, prompt: str = "Reply with JSON: {\"ok\": true}") -> dict[str, Any]:
+    def attach_benchmark_store(self, store: ModelBenchmarkStore) -> None:
+        self.router.benchmark_store = store
+
+    def benchmark(
+        self,
+        prompt: str = "Reply with JSON: {\"ok\": true}",
+        *,
+        role: str = "chat",
+    ) -> dict[str, Any]:
         """Run a lightweight local latency and token-throughput benchmark against loopback Ollama."""
         started = time.monotonic()
         first_token_ms: float | None = None
@@ -924,9 +1062,33 @@ Select one of these forms:
             full_text = "".join(chunks)
             est_tokens = max(1, len(full_text) // 4)
             tps = round(est_tokens / max(0.001, elapsed_ms / 1000.0), 2)
+            json_ok = False
+            try:
+                parsed_out = json.loads(full_text.strip())
+                json_ok = isinstance(parsed_out, dict)
+            except Exception:
+                json_ok = False
+            model_id = self._last_model_identity or self.config.model
+            model_name, _, digest = model_id.partition("@")
+            bench_id = ""
+            if self.router.benchmark_store is not None and model_name:
+                caps = self.capabilities(model_name)
+                bench_id = self.router.benchmark_store.record(
+                    model_name=model_name,
+                    role=role,
+                    digest=digest or caps.digest,
+                    cold_start_ms=first_token_ms or elapsed_ms,
+                    warm_latency_ms=elapsed_ms,
+                    tokens_per_second=tps,
+                    json_valid=json_ok,
+                    estimated_ram_mb=caps.estimated_ram_mb,
+                    hardware_profile=str(self._resolve_runtime_tuning().get("profile_name", "")),
+                )
             return {
                 "available": True,
+                "benchmark_id": bench_id,
                 "model_identity": self._last_model_identity,
+                "json_valid": json_ok,
                 "time_to_first_token_ms": first_token_ms or elapsed_ms,
                 "total_latency_ms": elapsed_ms,
                 "estimated_output_tokens": est_tokens,

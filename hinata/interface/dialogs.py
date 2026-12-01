@@ -53,7 +53,7 @@ class SettingsDialog(QDialog):
         form = QFormLayout(general)
         self.speak_checkbox = QCheckBox("Speak replies to typed and voice requests (offline)")
         self.speak_checkbox.setChecked(speak_responses)
-        self.llm_checkbox = QCheckBox("Use local Ollama for requests outside structured commands")
+        self.llm_checkbox = QCheckBox("Use the configured model provider for requests outside structured commands")
         self.llm_checkbox.setChecked(llm_enabled)
         form.addRow(self.speak_checkbox)
         form.addRow(self.llm_checkbox)
@@ -72,10 +72,12 @@ class SettingsDialog(QDialog):
             self.voice_gender_combo.setCurrentIndex(gender_index)
         form.addRow("Voice preference", self.voice_gender_combo)
         form.addRow("Configured model", QLabel(assistant.config.ollama.model or "auto-detect"))
-        form.addRow("Ollama endpoint", QLabel(assistant.config.ollama.host))
+        endpoint_label = "Ollama endpoint" if assistant.config.ollama.provider == "ollama" else "Compatible API endpoint"
+        endpoint_value = assistant.config.ollama.host if assistant.config.ollama.provider == "ollama" else assistant.config.ollama.api_base_url
+        form.addRow(endpoint_label, QLabel(endpoint_value))
         connection = assistant.llm.connect_status()
         form.addRow(
-            "Ollama connection",
+            "Provider connection",
             QLabel(self.describe_connection(str(connection.get("state", "")))),
         )
         form.addRow("Auto-start service", QLabel("Yes" if assistant.config.ollama.auto_start else "No"))
@@ -210,6 +212,8 @@ class SettingsDialog(QDialog):
             "not_installed": "Ollama is not installed",
             "unreachable": "Not reachable; HINATA will start it on the next request",
             "disabled": "Local model disabled in config.toml",
+            "configured": "Compatible provider configured; network is used only on an inference request",
+            "blocked_offline": "Remote provider blocked until online mode is enabled",
         }.get(state, "Unknown")
 
     def refresh_devices(self) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import threading
 import time
@@ -212,6 +213,31 @@ class TraceRecorder:
             if not success:
                 self._metrics["tool_failures"] += 1
 
+    def recover_interrupted_runs(self) -> list[str]:
+        """Mark nonterminal in-process runs as interrupted after restart; never replay them."""
+        active_states = ("CREATED", "QUEUED", "PLANNING", "EXECUTING", "VERIFYING", "REPLANNING")
+        placeholders = ",".join("?" for _ in active_states)
+        rows = self.database.fetch_all(
+            f"SELECT run_id, task_id FROM agent_runs WHERE state IN ({placeholders})",
+            active_states,
+        )
+        recovered: list[str] = []
+        for row in rows:
+            run_id = str(row["run_id"])
+            self.update_run(
+                run_id, state="INTERRUPTED", summary=(
+                    "Agent process stopped before recording a terminal result. Durable task checkpoints were retained; "
+                    "inspect and reconcile before explicitly resuming."
+                ), error_code="ERR_PROCESS_INTERRUPTED",
+            )
+            self.record_event(
+                run_id=run_id, task_id=str(row.get("task_id") or ""),
+                agent_id="recovery", event_type="run_interrupted", status="INTERRUPTED",
+                payload={"effects_replayed": False, "recovery_action": "inspect_checkpoints"},
+            )
+            recovered.append(run_id)
+        return recovered
+
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         run = self.database.fetch_one("SELECT * FROM agent_runs WHERE run_id = ?", (run_id,))
         if run is None:
@@ -347,3 +373,65 @@ class TraceRecorder:
             payload={"actor": actor, "deleted_records": deleted},
         )
         return deleted
+
+    def create_signed_checkpoint(self, signing_key: bytes) -> dict[str, Any]:
+        """Create an authenticated HMAC-SHA256 checkpoint receipt over the current audit chain head."""
+        if not isinstance(signing_key, (bytes, bytearray)) or len(signing_key) < 16:
+            raise ValueError("Audit checkpoint signing requires at least 16 bytes of key material")
+        integrity = self.verify_integrity()
+        if not integrity.get("intact"):
+            raise RuntimeError(f"Refusing to sign a broken audit chain: {integrity.get('reason')}")
+        tip_row = self.database.fetch_one(
+            "SELECT sequence, event_hash FROM agent_trace_events ORDER BY id DESC LIMIT 1"
+        )
+        tip_seq = int(tip_row["sequence"]) if tip_row else 0
+        tip_hash = str(tip_row["event_hash"]) if tip_row else "GENESIS"
+        event_count = int(integrity.get("checked_events") or 0)
+        checkpoint_id = uuid.uuid4().hex[:16]
+        canonical = f"v1|{checkpoint_id}|{tip_seq}|{tip_hash}|{event_count}".encode("utf-8")
+        sig = hmac.new(bytes(signing_key), canonical, hashlib.sha256).hexdigest()
+        scheme = "hmac-sha256-v1"
+        self.database.execute(
+            """INSERT INTO audit_checkpoints(
+                checkpoint_id, tip_sequence, tip_hash, event_count, signature_scheme, signature
+            ) VALUES(?, ?, ?, ?, ?, ?)""",
+            (checkpoint_id, tip_seq, tip_hash, event_count, scheme, sig),
+        )
+        return {
+            "checkpoint_id": checkpoint_id,
+            "tip_sequence": tip_seq,
+            "tip_hash": tip_hash,
+            "event_count": event_count,
+            "signature_scheme": scheme,
+            "signature": sig,
+        }
+
+    def verify_signed_checkpoint(self, checkpoint_id: str, signing_key: bytes) -> dict[str, Any]:
+        """Verify both the checkpoint's cryptographic signature and its inclusion in the live chain."""
+        row = self.database.fetch_one(
+            "SELECT * FROM audit_checkpoints WHERE checkpoint_id = ?", (checkpoint_id,)
+        )
+        if row is None:
+            return {"valid": False, "reason": "Checkpoint not found"}
+        canonical = (
+            f"v1|{row['checkpoint_id']}|{int(row['tip_sequence'])}|{row['tip_hash']}|{int(row['event_count'])}"
+        ).encode("utf-8")
+        expected_sig = hmac.new(bytes(signing_key), canonical, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(str(row["signature"]), expected_sig):
+            return {"valid": False, "reason": "Checkpoint HMAC signature mismatch"}
+        integrity = self.verify_integrity()
+        if not integrity.get("intact"):
+            return {"valid": False, "reason": f"Live audit chain broken: {integrity.get('reason')}"}
+        if str(row["tip_hash"]) != "GENESIS":
+            present = self.database.fetch_one(
+                "SELECT 1 FROM agent_trace_events WHERE event_hash = ? LIMIT 1",
+                (str(row["tip_hash"]),),
+            )
+            if present is None:
+                return {"valid": False, "reason": "Signed tip_hash is missing from current database (possible truncation/rewrite)"}
+        return {
+            "valid": True,
+            "checkpoint_id": checkpoint_id,
+            "tip_hash": row["tip_hash"],
+            "event_count": int(row["event_count"]),
+        }

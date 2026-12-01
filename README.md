@@ -109,6 +109,74 @@ local coding model and working isolation are required, and offline scaffolds are
 still partial. This is bounded autonomy, not a guarantee of a fully autonomous
 engineer; approval and owner review remain important.
 
+### Remote synthesis, release signing, and SSH staging
+
+Local Ollama remains the default. To use an OpenAI-compatible chat service, configure an HTTPS
+base URL and exact allowed host, enable online mode and encrypted storage, then save the API key
+without placing it in `config.toml`:
+
+```toml
+[ollama]
+provider = "openai_compatible"
+api_base_url = "https://api.example.com/v1"
+api_model = "your-model-id"
+api_key_secret_name = "openai_compatible_api_key"
+
+[security]
+encrypt_at_rest = true
+online_mode_enabled = true
+allowed_online_domains = ["api.example.com"]
+```
+
+Run `python -m hinata model-key set` to enter the key via hidden input. Requests use the configured
+provider only; HINATA does not silently fall back to local inference. Release manifests use
+Ed25519 signatures through the system OpenSSL executable; the public key is included in the
+signed manifest and pinned to the local vault identity for verification. To verify on a different
+installation, independently obtain the trusted public key and pass `--public-key` to `project verify`.
+
+To stage a verified release on a remote Linux host, add its SSH host key to a dedicated
+`known_hosts` file first, then run:
+
+```sh
+python -m hinata project deploy --manifest Documents/app-1.0.0.provenance.json \
+  --ssh-host staging.example.com --ssh-user deploy --remote-dir /srv/hinata \
+  --known-hosts Documents/staging_known_hosts --ssh-port 22 \
+  --health-check-url https://staging.example.com/health
+```
+
+This is confirmation-gated and uses strict host-key checking, no password prompts, and an atomic
+`current` symlink switch. It verifies the transferred archive digest, switches the pointer, then
+requires a successful HTTP 2xx health response before reporting the deploy as successful. The
+health URL must use HTTPS on the SSH host, or HTTP on `localhost`/`127.0.0.1` for a service bound
+only to the remote machine; the remote host must have `curl` installed. If the probe fails, HINATA
+conditionally restores the previous `current` target (or removes the new pointer on a first
+deployment) and reports rollback failure
+explicitly if that restoration cannot be confirmed. It does not execute application-supplied
+commands. Local staging remains available with `--staging-dir`.
+
+Set `agentic.watch_triggers_enabled = true` to have persisted filesystem triggers run in HINATA's
+bounded background polling loop while the app is open. Unknown scheduled side effects remain
+parked: `schedule --reconcile-unknown JOB_ID --outcome completed|not_applied --evidence "..."`
+records an operator determination and never replays the action. If the result is `not_applied`,
+create a fresh schedule only after reviewing the evidence.
+
+For a long-running, cancellable goal that should not hold a CLI or browser request open:
+
+```sh
+python -m hinata goal --background --autonomy LOW_RISK_AUTONOMY "create a tested report in Documents/reports"
+python -m hinata goal-runs list
+python -m hinata goal-runs status --run-id RUN_ID
+python -m hinata goal-runs cancel --run-id RUN_ID
+```
+
+Background runs write lifecycle/progress to the durable agent trace. Plans requiring owner review
+pause rather than execute; approve a persisted plan with `goal-runs approve --run-id RUN_ID` or
+reject it with `goal-runs deny --run-id RUN_ID`. Web clients may use `POST /api/goal/start`,
+`GET /api/goal-runs`, `GET /api/goal-runs/RUN_ID`, `POST /api/goal/approve`, and
+`POST /api/goal/cancel` (all session-token protected). Cancellation is cooperative. After a crash,
+HINATA marks in-flight runs `INTERRUPTED` and does not replay them; inspect task checkpoints before
+creating a new run. These controls do not remove any existing confirmation, PIN, or verification gate.
+
 ## Ultron mode: deeper reasoning + bounded automation
 
 Ultron is **enabled by default**. Start with `python -m hinata`, or use

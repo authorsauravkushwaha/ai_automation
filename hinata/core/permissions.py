@@ -133,6 +133,12 @@ POLICY = {
     "code_review": PermissionLevel.SAFE,
     "dependency_audit": PermissionLevel.SAFE,
     "dev_run_tests": PermissionLevel.CONFIRM,
+    # Agent Runtime 2.0 Project Factory & Verification
+    "iterate_project": PermissionLevel.CONFIRM,
+    "package_project": PermissionLevel.CONFIRM,
+    "verify_release": PermissionLevel.SAFE,
+    "polyglot_verify": PermissionLevel.SAFE,
+    "deploy_project": PermissionLevel.CONFIRM,
 }
 
 

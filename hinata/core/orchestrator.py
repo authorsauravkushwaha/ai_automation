@@ -28,9 +28,11 @@ from pathlib import Path
 from typing import Any
 
 from hinata.agents.coder import CodeInspector, PolyglotCoder
+from hinata.agents.mission import AgentRuntimeV2
+from hinata.agents.project_factory import ProjectFactory
 from hinata.agents.registry import AgentRegistry
 from hinata.agents.replanner import Replanner
-from hinata.agents.reviewer import ReviewAgent
+from hinata.agents.reviewer import PolyglotVerifier, ReviewAgent
 from hinata.agents.runtime import AgentExecutor
 from hinata.agents.workers import WorkerCoordinator
 from hinata.automation.app_control import AppControl, AutomationError
@@ -79,12 +81,21 @@ from hinata.core.reasoning import (
     ThinkingResult,
     thinking_mode,
 )
-from hinata.core.runtime_limits import CURRENT_BUDGET, NODE_TIMEOUT, bounded_operation, node_limits
+from hinata.core.runtime_limits import (
+    CURRENT_BUDGET,
+    NODE_TIMEOUT,
+    GlobalConcurrencyLimiter,
+    bounded_operation,
+    node_limits,
+)
+from hinata.core.providers import ModelBenchmarkStore
 from hinata.core.tool_registry import ToolRegistry
 from hinata.core.types import ActionRequest, ActionResult, AssistantResponse
 from hinata.knowledge.index import KnowledgeIndex, verify_claim_citations
 from hinata.security.action_validator import ActionValidator, ValidationError
 from hinata.security.redaction import redact_text, redact_value
+from hinata.tasks.compensation import CompensationManager
+from hinata.tasks.scheduler import TaskScheduler
 from hinata.tasks.store import TaskStateError, TaskStore
 
 LOGGER = logging.getLogger(__name__)
@@ -148,13 +159,14 @@ class Orchestrator:
         self.windows = windows
         self.system = system
         self.knowledge = knowledge
-        self.tasks = tasks
+        self.tasks = tasks or TaskStore(memory.database)
         self.workspace_manager = workspace_manager or WorkspaceManager(
             memory.database, files.roots
         )
         self.tool_registry = tool_registry or ToolRegistry(memory.database)
         self.agent_registry = agent_registry or AgentRegistry(memory.database)
         self.agent_executor = AgentExecutor(llm, enabled=llm_enabled)
+        self.agent_registry.executor = self.agent_executor
         # Deliberate reasoning layer. The engine only ever reviews answers and
         # proposed plans; execution authority stays with the permission manager.
         self.thinking = thinking or ThinkingEngine(
@@ -162,6 +174,7 @@ class Orchestrator:
         )
         self.thinking_enabled = bool(thinking_enabled)
         self.tracer = tracer or TraceRecorder(memory.database)
+        self.agent_registry.traces = self.tracer
         self.cockpit = cockpit or DesktopCockpit(files)
         self.hardware_profiler = HardwareCapabilityService()
         from hinata.core.local_image import model_directory
@@ -176,6 +189,21 @@ class Orchestrator:
         self.code_inspector = CodeInspector(files, self.workspace_manager)
         self.polyglot_coder = PolyglotCoder(files, llm)
         self.workers = WorkerCoordinator(memory.database)
+        self.benchmark_store = ModelBenchmarkStore(memory.database)
+        self.llm.attach_benchmark_store(self.benchmark_store)
+        self.concurrency_limiter = GlobalConcurrencyLimiter()
+        self.compensations = CompensationManager(
+            memory.database, files, self.workspace_manager
+        )
+        self.project_factory = ProjectFactory(
+            memory.database, files=files, llm=llm
+        )
+        self.task_scheduler = TaskScheduler(memory.database)
+        self.startup_recovery: dict[str, Any] = {
+            "tasks": self.tasks.recover_on_startup(),
+            "schedule_attempts": self.task_scheduler.recover_interrupted_attempts(),
+        }
+        self.agent_runtime = AgentRuntimeV2(self)
         self.autonomy_mode = autonomy_mode if autonomy_mode in AUTONOMY_MODES else "APPROVED_PLAN"
         self.default_budget = default_budget or TaskBudget()
         self.quarantine_dir = quarantine_dir or (memory.database.path.parent / "quarantine")
@@ -241,6 +269,96 @@ class Orchestrator:
         self.autonomy_mode = mode
         return self.autonomy_mode
 
+    def run_autonomous_goal(self, request_text: str, **kwargs: Any) -> Any:
+        """Run a persistent closed-loop goal under the selected policy and bounded budgets."""
+        with self._operation_lock:
+            return self.agent_runtime.run_goal(request_text, **kwargs)
+
+    def start_autonomous_goal(self, request_text: str, **kwargs: Any) -> dict[str, Any]:
+        """Start a persistent background goal and return its durable run ID immediately."""
+        return self.agent_runtime.start_goal(request_text, **kwargs)
+
+    def autonomous_goal_status(self, run_id: str) -> dict[str, Any] | None:
+        return self.agent_runtime.goal_status(run_id)
+
+    def autonomous_goal_runs(self, limit: int = 20) -> list[dict[str, Any]]:
+        return self.agent_runtime.list_goal_runs(limit)
+
+    def cancel_autonomous_goal(self, run_id: str) -> dict[str, Any]:
+        return self.agent_runtime.cancel_goal(run_id)
+
+    def resume_autonomous_goal(self, run_id: str, *, approved: bool) -> dict[str, Any]:
+        return self.agent_runtime.resume_goal(run_id, approved=approved)
+
+    def run_specialist_goal(self, *, agent_id: str, objective: str, **kwargs: Any) -> dict[str, Any]:
+        """Delegate an iterative, least-privilege specialist assignment."""
+        return self.agent_runtime.run_specialist_goal(
+            agent_id=agent_id, objective=objective, **kwargs
+        )
+
+    def compensate_task(self, task_id: str) -> dict[str, Any]:
+        return self.compensations.compensate_task(task_id)
+
+    def runtime_observability_snapshot(self) -> dict[str, Any]:
+        return {
+            "metrics": self.tracer.metrics_snapshot(),
+            "audit_integrity": self.tracer.verify_integrity(),
+            "concurrency": self.concurrency_limiter.snapshot(),
+            "benchmarks": self.benchmark_store.history(20),
+            "startup_recovery": self.startup_recovery,
+            "goal_runs": self.agent_runtime.list_goal_runs(20),
+            "recent_tasks": [
+                self.tasks.get(str(row["id"])) or row
+                for row in (self.tasks.recent(10) if self.tasks else [])
+            ],
+            "dependency_waits": self.tasks.list_dependency_waits() if self.tasks else [],
+            "watch_triggers": self.task_scheduler.list_watch_triggers(),
+            "specialist_iterations": self.memory.database.fetch_all(
+                "SELECT root_task_id, child_task_id, agent_id, iteration, status, created_at "
+                "FROM agent_assignment_iterations ORDER BY rowid DESC LIMIT 40"
+            ),
+            "project_releases": self.memory.database.fetch_all(
+                "SELECT release_id, project_id, version, archive_path, archive_sha256, verified, created_at "
+                "FROM project_releases ORDER BY created_at DESC LIMIT 25"
+            ),
+        }
+
+    def create_signed_audit_checkpoint(self) -> dict[str, Any]:
+        return self.tracer.create_signed_checkpoint(self.project_factory._signing_key())
+
+    def verify_signed_audit_checkpoint(self, checkpoint: dict[str, Any] | str) -> dict[str, Any]:
+        checkpoint_id = (
+            str(checkpoint.get("checkpoint_id", ""))
+            if isinstance(checkpoint, dict)
+            else str(checkpoint)
+        )
+        return self.tracer.verify_signed_checkpoint(
+            checkpoint_id, self.project_factory._signing_key()
+        )
+
+    def benchmark_model(self, prompt: str = 'Reply with JSON: {"ok": true}', *, role: str = "chat") -> dict[str, Any]:
+        return self.llm.benchmark(prompt, role=role)
+
+    def _run_watch_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+        result = self.run_autonomous_goal(
+            str(payload.get("request_text", "")),
+            autonomy_mode=str(payload.get("autonomy_mode", "SUGGEST_ONLY")),
+            budget=json.loads(payload.get("budget_json", "{}")),
+            skip_clarification=False,
+        )
+        return {"status": result.status, "task_id": result.final_task_id}
+
+    def register_watch_trigger(self, **kwargs: Any) -> str:
+        return self.task_scheduler.register_watch_trigger(files=self.files, **kwargs)
+
+    def start_watch_background(self, *, poll_seconds: float = 5.0) -> None:
+        self.task_scheduler.start_watch_background(
+            files=self.files, runner=self._run_watch_payload, poll_seconds=poll_seconds
+        )
+
+    def poll_watch_triggers(self) -> list[dict[str, Any]]:
+        return self.task_scheduler.poll_watch_triggers(files=self.files, runner=self._run_watch_payload)
+
     def request_stop(self) -> None:
         """Request a cooperative stop across all active request tokens and in-flight LLM calls."""
         self._stop_requested.set()
@@ -266,6 +384,7 @@ class Orchestrator:
         speaker_required: bool = False,
         autonomy_mode: str | None = None,
         _compound_child: bool = False,
+        cancel_token: CancellationToken | None = None,
     ) -> AssistantResponse:
         if not isinstance(text, str) or not text.strip() or len(text.strip()) > 4000:
             return AssistantResponse("Requests must contain 1 to 4000 characters.", False, "invalid")
@@ -325,7 +444,11 @@ class Orchestrator:
                         for part, result in zip(parts, results, strict=True)
                     ]},
                 )
-        token = self.cancellations.create_token()
+        token = (
+            self.cancellations.create_child_token(cancel_token)
+            if cancel_token is not None
+            else self.cancellations.create_token()
+        )
         budget = CURRENT_BUDGET.get() or BudgetTracker(self.default_budget)
         try:
             cleaned = text.strip()
@@ -406,14 +529,17 @@ class Orchestrator:
                     kind, payload = self.parser.parse_llm_plan(raw_plan, cleaned)
                     if agent_goal and kind == "tool" and payload.tool in PLAN_SAFE_TOOLS:
                         # Safe single-tool proposals use the normal plan lifecycle.
-                        # Higher-impact tools retain their separate confirmation flow.
+                        # Higher-impact tools retain their explicit action gate.
                         kind, payload = "plan", {"type": "plan", "objective": cleaned[:240],
                             "steps": [{"step_id": "step_1", "tool": payload.tool,
                                        "arguments": payload.arguments}]}
                     if kind == "tool":
                         action = payload
                     elif kind == "plan":
-                        plan = self.planner.validate(payload, user_request=cleaned, autonomy_mode=effective_mode)
+                        plan = self.planner.validate(
+                            payload, user_request=cleaned, autonomy_mode=effective_mode,
+                            allow_confirm_tools=agent_goal,
+                        )
                         task_id = (
                             self.tasks.create(
                                 plan,
@@ -454,6 +580,7 @@ class Orchestrator:
                                 task_id=task_id,
                                 plan_override=plan,
                                 run_id=run_id,
+                                cancel_token=token,
                             )
                         self.tracer.update_run(
                             run_id,
@@ -652,6 +779,25 @@ class Orchestrator:
         finally:
             self.cancellations.release_token(token)
 
+    def request_action(
+        self,
+        action: ActionRequest,
+        *,
+        source: str = "text",
+        speaker_match: bool | None = None,
+        speaker_required: bool = False,
+    ) -> AssistantResponse:
+        """Prepare one tool request through the central permission gate without pre-confirming it."""
+        token = self.cancellations.create_token()
+        try:
+            return self._execute(
+                action, source=source, speaker_match=speaker_match,
+                speaker_required=speaker_required, confirmed=False, pin=None,
+                cancel_token=token,
+            )
+        finally:
+            self.cancellations.release_token(token)
+
     @staticmethod
     def _action_history(action: ActionRequest, response: AssistantResponse) -> str:
         return f"[Tool {action.tool}: {response.status}. Output displayed but omitted from model history.]"
@@ -668,9 +814,16 @@ class Orchestrator:
         plan_override: ExecutionPlan | None = None,
         run_id: str = "",
         resume_existing: bool = False,
+        cancel_token: CancellationToken | None = None,
+        confirmed_plan: bool = False,
+        pin: str | None = None,
     ) -> AssistantResponse:
         """Revalidate and execute an owner-approved plan (sequential or read-only DAG waves)."""
-        token = self.cancellations.create_token()
+        token = (
+            self.cancellations.create_child_token(cancel_token)
+            if cancel_token is not None
+            else self.cancellations.create_token()
+        )
         try:
             if plan_override is not None:
                 try:
@@ -681,7 +834,8 @@ class Orchestrator:
                                    "agent_id": n.agent_id, "condition": n.condition, "explanation": n.explanation}
                                   for n in plan_override.nodes] if plan_override.nodes else
                                  [{"tool": a.tool, "arguments": a.arguments} for a in plan_override.steps],
-                    }, user_request=plan_override.contract.user_request if plan_override.contract else "")
+                    }, user_request=plan_override.contract.user_request if plan_override.contract else "",
+                        allow_confirm_tools=confirmed_plan)
                 except PlanningError as exc:
                     return AssistantResponse(f"Plan rejected: {exc}", False, "invalid")
             else:
@@ -694,7 +848,7 @@ class Orchestrator:
                     ],
                 }
                 try:
-                    plan = self.planner.validate(candidate)
+                    plan = self.planner.validate(candidate, allow_confirm_tools=confirmed_plan)
                 except PlanningError as exc:
                     return AssistantResponse(f"Plan rejected: {exc}", False, "invalid")
 
@@ -833,7 +987,7 @@ class Orchestrator:
                                 speaker_match=speaker_match,
                                 speaker_required=speaker_required,
                                 confirmed=True,
-                                pin=None,
+                                pin=pin,
                                 run_id=run_id,
                                 task_id=task_id or "",
                                 cancel_token=token,
@@ -855,7 +1009,7 @@ class Orchestrator:
                             speaker_match=speaker_match,
                             speaker_required=speaker_required,
                             confirmed=True,
-                            pin=None,
+                            pin=pin,
                             run_id=run_id,
                             task_id=task_id or "",
                             cancel_token=token,
@@ -1244,6 +1398,28 @@ class Orchestrator:
             if not self.tool_registry.claim_effect(idem_key, task_id=task_id, step_id=step_id, tool=action.tool):
                 return AssistantResponse("Previous effect is unresolved; refusing to replay it.", False, "unknown_outcome")
 
+        compensation_ordinal = 0
+        if task_id and step_id and self.tasks:
+            try:
+                checkpoint = self.tasks.get(task_id) or {}
+                compensation_ordinal = next(
+                    (
+                        ordinal
+                        for ordinal, row in enumerate(checkpoint.get("steps", []), 1)
+                        if str(row.get("step_id", "")) == step_id
+                    ),
+                    0,
+                )
+                if compensation_ordinal:
+                    self.compensations.capture_preimage(
+                        task_id=task_id,
+                        ordinal=compensation_ordinal,
+                        step_id=step_id,
+                        action=action,
+                    )
+            except Exception:
+                LOGGER.warning("Could not capture compensation pre-image for %s", action.tool, exc_info=True)
+
         command_id = self.memory.start_command(
             action.original_text or f"[{action.tool}]",
             source,
@@ -1252,16 +1428,19 @@ class Orchestrator:
         )
         t0 = time.monotonic()
         try:
-            result = self.workers.execute(
-                action,
-                # PermissionManager has just approved this action, so the
-                # authorised dispatcher may proceed for confirm/PIN tiers too.
-                lambda request: self._bounded_tool(request, budget, cancel_token),
-                run_id=run_id,
-                task_id=task_id,
-                step_id=step_id,
-                model_id=self.llm.last_model_identity,
-            )
+            with self.concurrency_limiter.acquire_slot(
+                timeout=min(30.0, max(0.1, budget.remaining_seconds()))
+            ):
+                result = self.workers.execute(
+                    action,
+                    # PermissionManager has just approved this action, so the
+                    # authorised dispatcher may proceed for confirm/PIN tiers too.
+                    lambda request: self._bounded_tool(request, budget, cancel_token),
+                    run_id=run_id,
+                    task_id=task_id,
+                    step_id=step_id,
+                    model_id=self.llm.last_model_identity,
+                )
         except (AutomationError, OllamaError, ClassifiedError) as exc:
             # A failing path can echo the user's own text back (a filename such
             # as "notes sk-proj-…txt" arrives in "Path does not exist: …").
@@ -1273,6 +1452,13 @@ class Orchestrator:
             result = ActionResult.failure(
                 action.tool, redact_text(f"Unexpected {type(exc).__name__}: {exc}")
             )
+        if compensation_ordinal and result.success:
+            try:
+                self.compensations.record_postimage(
+                    task_id=task_id, ordinal=compensation_ordinal, action=action
+                )
+            except Exception:
+                LOGGER.warning("Could not capture compensation post-image for %s", action.tool, exc_info=True)
         dur_ms = (time.monotonic() - t0) * 1000.0
         self.tracer.record_tool_metric(duration_ms=dur_ms, success=result.success)
         if run_id:
@@ -1649,6 +1835,47 @@ class Orchestrator:
     def _dispatch_tool(self, action: ActionRequest) -> ActionResult:
         args = action.arguments
         tool = action.tool
+        if tool == "iterate_project":
+            data = self.project_factory.iterate_project(
+                path=args["path"], goal=args.get("goal", ""),
+                max_rounds=args.get("max_rounds", 3),
+                allow_dirty=args.get("allow_dirty", False),
+            )
+            return ActionResult(
+                tool, bool(data.get("verified")),
+                f"Project iteration {'verified' if data.get('verified') else 'did not verify'} after {len(data.get('rounds', []))} round(s).",
+                data,
+            )
+        if tool == "package_project":
+            data = self.project_factory.package_project(
+                path=args["path"], version=args.get("version", "0.1.0"),
+                output_dir=args.get("output_dir", ""),
+                require_verified=args.get("require_verified", True),
+            )
+            return ActionResult(tool, True, f"Packaged verified release {data.get('release_id')}: {data.get('archive_path')}", data)
+        if tool == "verify_release":
+            data = self.project_factory.verify_release(
+                manifest_path=args["manifest_path"], trusted_public_key=args.get("trusted_public_key", "")
+            )
+            return ActionResult(tool, bool(data.get("verified")), "Release verified." if data.get("verified") else f"Release verification failed: {data.get('reason', 'unknown reason')}", data)
+        if tool == "polyglot_verify":
+            data = PolyglotVerifier(self.files).verify_path(args["path"])
+            return ActionResult(tool, bool(data.get("valid")), f"Polyglot verification {'passed' if data.get('valid') else 'found issues'} across {data.get('files_checked', 0)} file(s).", data)
+        if tool == "deploy_project":
+            if args.get("ssh_host"):
+                data = self.project_factory.deploy_project_ssh(
+                    manifest_path=args["manifest_path"], ssh_host=args["ssh_host"],
+                    ssh_user=args["ssh_user"], remote_dir=args["remote_dir"],
+                    known_hosts_path=args["known_hosts_path"],
+                    health_check_url=args["health_check_url"], ssh_port=args.get("ssh_port", 22),
+                )
+                detail = f"Verified release staged on pinned SSH target {data.get('target')}"
+            else:
+                data = self.project_factory.deploy_project(
+                    manifest_path=args["manifest_path"], staging_dir=args["staging_dir"]
+                )
+                detail = f"Release deployed to staging slot {data.get('active_slot')}"
+            return ActionResult(tool, bool(data.get("deployed")), detail, data)
         if tool == "browser_search":
             return self._handle_web(action, tool, args)
         if tool == "scroll_window":

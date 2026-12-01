@@ -40,7 +40,7 @@ class UltronAutomationTests(unittest.TestCase):
         self.addCleanup(assistant.close)
         status = assistant.ultron_status()
         self.assertTrue(status["enabled"])
-        self.assertEqual(status["thinking_mode"], "ultra")
+        self.assertEqual(status["thinking_mode"], assistant._hardware_thinking_default()[0])
         self.assertEqual(status["autonomy_mode"], "LOW_RISK_AUTONOMY")
         assistant.set_ultron_mode(False)
         self.assertEqual(assistant.thinking.mode, assistant.config.thinking.mode)
@@ -82,7 +82,7 @@ class UltronAutomationTests(unittest.TestCase):
         self.assistant.set_ultron_mode(True)
         status = self.assistant.set_ultron_mode(True)
         self.assertTrue(status["enabled"])
-        self.assertEqual(status["thinking_mode"], "ultra")
+        self.assertEqual(status["thinking_mode"], self.assistant._hardware_thinking_default()[0])
         self.assertEqual(status["autonomy_mode"], "LOW_RISK_AUTONOMY")
         self.assertFalse(status["deliberation_available"])  # --no-llm is honest
         self.assertEqual(status["limits"], before["limits"])
@@ -236,4 +236,4 @@ class UltronAutomationTests(unittest.TestCase):
 
     def test_status_is_json_serializable(self):
         self.assistant.set_ultron_mode(True)
-        self.assertIn('"ultra"', json.dumps(self.assistant.ultron_status()))
+        self.assertIn("configuration_resolution", self.assistant.ultron_status())

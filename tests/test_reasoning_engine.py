@@ -500,7 +500,10 @@ class ThinkingCliTests(unittest.TestCase):
         result = self.run_cli("think", "status")
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
-        self.assertEqual(payload["mode"], "ultra")  # Default Ultron startup preset.
+        expected = {"accelerated": "deep", "balanced": "balanced"}.get(
+            payload["configuration_resolution"]["hardware"]["profile_name"], "quick"
+        )
+        self.assertEqual(payload["mode"], expected)  # Hardware-aware default Ultron preset.
         self.assertEqual({m["key"] for m in payload["available_modes"]},
                          {"off", "quick", "balanced", "deep", "ultra"})
 

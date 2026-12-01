@@ -229,6 +229,7 @@ class ReminderTimeParsingTests(unittest.TestCase):
         self.center = CommunicationCenter()
 
     def test_documented_phrasings_parse(self) -> None:
+        future_date = (dt.datetime.now() + dt.timedelta(days=2)).replace(hour=10, minute=0, second=0, microsecond=0)
         for phrase in (
             "in 2 hours",
             "in 30 minutes",
@@ -237,7 +238,7 @@ class ReminderTimeParsingTests(unittest.TestCase):
             "next monday 10am",
             "friday 17:00",
             "tonight",
-            "2026-12-01 10:00",
+            future_date.strftime("%Y-%m-%d %H:%M"),
         ):
             with self.subTest(phrase=phrase):
                 self.assertGreater(self.center._parse_when(phrase), time.time() - 61)

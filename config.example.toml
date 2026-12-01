@@ -4,7 +4,11 @@
 
 [ollama]
 enabled = true
-host = "http://127.0.0.1:11434"  # Loopback only; remote AI hosts are rejected.
+provider = "ollama"  # ollama or openai_compatible. Remote mode is explicit and requires online allowlisting.
+host = "http://127.0.0.1:11434"  # Local Ollama remains loopback-only.
+api_base_url = ""  # For openai_compatible only, e.g. "https://api.example.com/v1".
+api_model = ""  # Provider model ID; never falls back silently to Ollama.
+api_key_secret_name = "openai_compatible_api_key"  # Store the key with: hinata model-key set
 # Leave empty ("") to use whichever local model is already installed.
 model = "qwen2.5:0.5b-instruct-q4_K_M"  # 494M parameters, Q4_K_M, about 398 MB download.
 # Install explicitly while online: ollama pull nomic-embed-text
@@ -58,13 +62,13 @@ text_extensions = [".txt", ".md", ".log", ".json", ".csv", ".py", ".js", ".ts", 
 max_read_bytes = 1000000
 search_timeout_seconds = 5.0
 search_max_directories = 10000
-encrypt_at_rest = false  # Envelope writes require .[secure-storage]; this does not encrypt every SQLite column.  # Set true to encrypt sensitive records with a local vault key.
+encrypt_at_rest = false  # Set true to encrypt sensitive records and remote-model credentials with the local vault key.
 database_encryption_backend = "envelope"  # "envelope", "sqlcipher" (requires .[encrypted-db]), or "auto".
 strict_offline = false   # Set true to install process-wide non-loopback socket blocking.
 online_mode_enabled = false  # Generic online automation remains opt-in; this does not disable web search.
 web_search_enabled = true    # Try public web sources automatically; if offline, fall back to local models/files. strict_offline overrides this.
 discover_installed_apps = true  # Discover and open user's installed Windows applications.
-allowed_online_domains = []
+allowed_online_domains = []  # For remote inference, list the exact API host here, e.g. ["api.example.com"].
 
 [agentic]
 # Default startup preset: ultra reasoning + low-risk autonomy when no explicit mode is saved.
@@ -82,6 +86,8 @@ max_replans = 2
 per_tool_timeout_seconds = 30.0
 max_delegation_depth = 3
 max_parallel_readonly = 2
+watch_triggers_enabled = false  # Explicit opt-in background runner for persisted filesystem watches.
+watch_poll_seconds = 5.0
 
 [thinking]
 # The deliberation layer that reviews answers and plans before HINATA acts.

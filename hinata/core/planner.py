@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from hinata.core.tool_registry import DEFAULT_MANIFESTS, ToolManifest
 from hinata.core.types import ActionRequest
 from hinata.security.action_validator import ActionValidator, ValidationError
+from hinata.security.redaction import redact_text, redact_value
 
 
 class PlanningError(ValueError):
@@ -87,6 +90,8 @@ PLAN_SAFE_TOOLS = frozenset(
         "git_diff",
         "code_review",
         "dependency_audit",
+        "polyglot_verify",
+        "verify_release",
     }
 )
 MAX_PLAN_STEPS = 5  # Default cap for standard single-shot plans; configurable up to 32 in Planner.
@@ -101,6 +106,20 @@ AUTONOMY_MODES = frozenset(
 )
 
 _MANIFEST_MAP: dict[str, ToolManifest] = {m.name: m for m in DEFAULT_MANIFESTS}
+
+
+@dataclass(frozen=True, slots=True)
+class AcceptanceCriterion:
+    """Machine-evaluatable completion criterion attached to an ObjectiveContract."""
+
+    criterion_id: str
+    kind: str  # folder_exists, file_exists, file_sha256, archive_valid, patch_verified, tests_passed, linter_clean, polyglot_valid, project_verified, release_signed, observation_nonempty
+    target: str = ""
+    expected: Any = None
+    description: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,9 +149,153 @@ class ObjectiveContract:
     observed_facts: tuple[str, ...] = ()
     estimated_complexity: str = "low"  # low, medium, high
     autonomy_mode: str = "APPROVED_PLAN"
+    typed_criteria: tuple[dict[str, Any], ...] = ()
+    numeric_constraints: tuple[dict[str, Any], ...] = ()
+    ambiguities: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def extract_request_constraints(user_request: str) -> dict[str, Any]:
+    """Extract numeric/unit/date constraints, exclusions, and contradiction/ambiguity signals."""
+    text = " ".join(user_request.strip().split())[:4000]
+    lowered = text.casefold()
+    numeric_items: list[dict[str, Any]] = []
+
+    # Numeric + unit bounds (e.g., "under 500 kb", "at least 3 tests", "<= 10 files", "within 30 seconds")
+    comp_re = re.compile(
+        r"\b(at\s+least|minimum|min|more\s+than|at\s+most|maximum|max|under|below|less\s+than|within|exactly|<=|>=|<|>)\s*"
+        r"(\d+(?:\.\d+)?)\s*([a-zA-Z%]+)?\b",
+        re.IGNORECASE,
+    )
+    for m in comp_re.finditer(text):
+        op_raw = " ".join(m.group(1).lower().split())
+        op_map = {
+            "at least": ">=", "minimum": ">=", "min": ">=", "more than": ">", ">=": ">=", ">": ">",
+            "at most": "<=", "maximum": "<=", "max": "<=", "under": "<", "below": "<",
+            "less than": "<", "within": "<=", "<=": "<=", "<": "<", "exactly": "==",
+        }
+        numeric_items.append(
+            {
+                "operator": op_map.get(op_raw, op_raw),
+                "value": float(m.group(2)) if "." in m.group(2) else int(m.group(2)),
+                "unit": (m.group(3) or "").lower(),
+                "raw": m.group(0)[:80],
+            }
+        )
+
+    # ISO dates (e.g., 2026-12-31)
+    for dm in re.finditer(r"\b(20\d{2}-\d{2}-\d{2})\b", text):
+        numeric_items.append({"operator": "date", "value": dm.group(1), "unit": "iso_date", "raw": dm.group(1)})
+
+    exclusions: list[str] = []
+    for neg in re.finditer(
+        r"\b(?:do\s+not|don't|never|without|exclude|avoid)\s+([^.,;\n]{3,80})",
+        text,
+        re.IGNORECASE,
+    ):
+        exclusions.append(neg.group(0).strip())
+
+    # Detect explicit contradictions (including common multilingual offline/online & create/delete negations)
+    contradictions: list[str] = []
+    wants_live_web = bool(re.search(r"\b(live\s+web|search\s+the\s+internet|fetch\s+https?://|scrape\s+https?://)\b", lowered))
+    forbids_network = bool(
+        re.search(
+            r"\b(strictly\s+offline|without\s+internet|no\s+network|offline\s+only|बिना\s+इंटरनेट|ইন্টারনেট\s+ছাড়া|sin\s+internet|sans\s+internet)\b",
+            lowered,
+        )
+    )
+    if wants_live_web and forbids_network:
+        contradictions.append("Request asks for live internet retrieval while simultaneously requiring offline-only operation.")
+
+    if re.search(r"\bcreate\s+file\s+(\S+)", lowered) and re.search(r"\b(do\s+not\s+write|never\s+create|लिखना\s+मत|লিখবেন\s+না|no\s+escribir)\b", lowered):
+        contradictions.append("Request asks to create a file while forbidding file creation/writing.")
+
+    # Detect underspecified high-consequence targets
+    ambiguities: list[str] = list(contradictions)
+    has_path_hint = bool(
+        re.search(r"([A-Za-z]:\\|/|Documents|Downloads|Desktop|\.[a-z0-9]{1,5}\b|workspace)", text, re.IGNORECASE)
+    )
+    if re.search(r"\b(delete|quarantine|remove\s+file|move\s+file|deploy\s+project)\b", lowered) and not has_path_hint:
+        ambiguities.append("Target file, folder, or deployment path is missing for a mutating operation.")
+    if re.search(r"^(build|create|generate)\s+(a\s+)?(project|app|website|software)\s*$", lowered):
+        ambiguities.append("Project destination directory and core functional specification are missing.")
+
+    return {
+        "numeric_constraints": numeric_items[:16],
+        "exclusions": exclusions[:10],
+        "contradictions": contradictions,
+        "ambiguities": ambiguities,
+    }
+
+
+def derive_typed_criteria_for_steps(steps: tuple[ActionRequest, ...]) -> tuple[dict[str, Any], ...]:
+    """Derive machine-checkable AcceptanceCriterion dicts for each planned action."""
+    criteria: list[dict[str, Any]] = []
+    for idx, step in enumerate(steps, 1):
+        cid = f"crit_{idx}_{step.tool}"
+        if step.tool == "create_folder":
+            path = str(step.arguments.get("path", ""))
+            criteria.append(
+                AcceptanceCriterion(cid, "folder_exists", target=path, expected=True, description=f"Folder '{path}' exists").to_dict()
+            )
+        elif step.tool == "write_text_file":
+            path = str(step.arguments.get("path", ""))
+            digest = hashlib.sha256(str(step.arguments.get("content", "")).encode("utf-8")).hexdigest()
+            criteria.append(
+                AcceptanceCriterion(cid, "file_sha256", target=path, expected=digest, description=f"File '{path}' matches expected SHA-256").to_dict()
+            )
+        elif step.tool in {"copy_file", "move_file"}:
+            dst = str(step.arguments.get("destination", ""))
+            criteria.append(
+                AcceptanceCriterion(cid, "file_exists", target=dst, expected=True, description=f"Destination '{dst}' verified").to_dict()
+            )
+        elif step.tool == "archive_files":
+            arc = str(step.arguments.get("archive_path", ""))
+            criteria.append(
+                AcceptanceCriterion(cid, "archive_valid", target=arc, expected=True, description=f"Archive '{arc}' verified").to_dict()
+            )
+        elif step.tool == "workspace_apply_patch":
+            pid = str(step.arguments.get("patch_id", ""))
+            criteria.append(
+                AcceptanceCriterion(cid, "patch_verified", target=pid, expected="APPLIED", description=f"Patch '{pid}' applied cleanly").to_dict()
+            )
+        elif step.tool in {"run_project_tests", "dev_run_tests"}:
+            ws = str(step.arguments.get("workspace", ""))
+            criteria.append(
+                AcceptanceCriterion(cid, "tests_passed", target=ws, expected=True, description="Test suite executed and passed").to_dict()
+            )
+        elif step.tool in {"run_linter", "run_type_checker"}:
+            ws = str(step.arguments.get("workspace", ""))
+            criteria.append(
+                AcceptanceCriterion(cid, "linter_clean", target=ws, expected=True, description=f"{step.tool} passed with zero errors").to_dict()
+            )
+        elif step.tool == "polyglot_verify":
+            target = str(step.arguments.get("path") or step.arguments.get("workspace", ""))
+            criteria.append(
+                AcceptanceCriterion(cid, "polyglot_valid", target=target, expected=True, description=f"Polyglot structural check passed for '{target}'").to_dict()
+            )
+        elif step.tool in {"build_project", "iterate_project"}:
+            pdir = str(step.arguments.get("project_dir", ""))
+            criteria.append(
+                AcceptanceCriterion(cid, "project_verified", target=pdir, expected="SUCCESS", description=f"Project '{pdir}' built and verified").to_dict()
+            )
+        elif step.tool in {"package_project", "verify_release"}:
+            target = str(step.arguments.get("project_dir") or step.arguments.get("release_id", ""))
+            criteria.append(
+                AcceptanceCriterion(cid, "release_signed", target=target, expected=True, description="Release package and provenance signature verified").to_dict()
+            )
+        elif step.tool == "write_code" and str(step.arguments.get("output_path", "")).strip():
+            out_p = str(step.arguments.get("output_path", "")).strip()
+            criteria.append(
+                AcceptanceCriterion(cid, "file_exists", target=out_p, expected=True, description=f"Generated code saved to '{out_p}'").to_dict()
+            )
+        else:
+            criteria.append(
+                AcceptanceCriterion(cid, "observation_nonempty", target=step.tool, expected=True, description=f"Step '{step.tool}' produced a valid observation").to_dict()
+            )
+    return tuple(criteria)
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,13 +445,16 @@ class Planner:
         assumptions = (
             "The request is interpreted only as a goal; target resources and irreversible details require confirmation.",
         )
+        extracted = extract_request_constraints(normalized)
+        base_exclusions = ["No invented credentials, external destinations, or unapproved network access"]
+        base_exclusions.extend(extracted["exclusions"])
         return ObjectiveContract(
             user_request=normalized,
             objective=normalized,
             desired_outcome=normalized,
             acceptance_criteria=criteria,
             constraints=("Offline-first local execution", "Owner remains the final authority"),
-            exclusions=("No invented credentials, external destinations, or unapproved network access",),
+            exclusions=tuple(base_exclusions[:10]),
             permitted_workspaces=tuple(p[:512] for p in permitted_workspaces[:10]),
             data_sources=(),
             budget_limits={"max_steps": 1 if complexity == "low" else 12},
@@ -305,6 +471,8 @@ class Planner:
             observed_facts=(),
             estimated_complexity=complexity,
             autonomy_mode=autonomy_mode if autonomy_mode in AUTONOMY_MODES else "APPROVED_PLAN",
+            numeric_constraints=tuple(extracted["numeric_constraints"]),
+            ambiguities=tuple(extracted["ambiguities"]),
         )
 
     @staticmethod
@@ -364,13 +532,17 @@ class Planner:
                 "Run independent postcondition checks; unknown evidence remains unverified",
             ]
         )
+        extracted = extract_request_constraints(user_request or objective)
+        typed_criteria = derive_typed_criteria_for_steps(steps)
+        base_exclusions = ["No credentials, network access, or external communication unless separately approved"]
+        base_exclusions.extend(extracted["exclusions"])
         return ObjectiveContract(
             user_request=user_request[:4000],
             objective=objective,
             desired_outcome=objective,
             acceptance_criteria=tuple(criteria[:10]),
             constraints=("Offline-first local execution", "Only declared approved roots and tools may be used"),
-            exclusions=("No credentials, network access, or external communication unless separately approved",),
+            exclusions=tuple(base_exclusions[:10]),
             permitted_workspaces=tuple(workspaces[:10]),
             data_sources=tuple(data_sources[:20]),
             budget_limits={"max_steps": len(steps), "max_model_calls": max(1, len(specialists))},
@@ -387,6 +559,9 @@ class Planner:
             observed_facts=(),
             estimated_complexity=complexity,
             autonomy_mode=autonomy_mode if autonomy_mode in AUTONOMY_MODES else "APPROVED_PLAN",
+            typed_criteria=typed_criteria,
+            numeric_constraints=tuple(extracted["numeric_constraints"]),
+            ambiguities=tuple(extracted["ambiguities"]),
         )
 
     def validate(
@@ -547,7 +722,19 @@ class Planner:
 
     @staticmethod
     def _default_agent_for_tool(tool: str) -> str:
-        if tool.startswith("workspace_") or tool in {"code_inspect", "inspect_repository_imports", "run_project_tests", "run_linter", "run_type_checker"}:
+        if tool in {"polyglot_verify", "verify_release"}:
+            return "testing"
+        if tool.startswith("workspace_") or tool in {
+            "code_inspect",
+            "inspect_repository_imports",
+            "run_project_tests",
+            "run_linter",
+            "run_type_checker",
+            "build_project",
+            "iterate_project",
+            "package_project",
+            "write_code",
+        }:
             return "coding"
         if tool.startswith("knowledge_") or tool in {"search_files", "search_file_content", "list_directory"}:
             return "research"
@@ -556,3 +743,159 @@ class Planner:
         if tool in {"system_info", "hardware_profile"}:
             return "system_monitor"
         return "execution"
+
+
+@dataclass(frozen=True, slots=True)
+class ClarificationAnalysis:
+    ambiguous: bool
+    ambiguities: tuple[str, ...]
+    questions: tuple[dict[str, str], ...]
+    contract: ObjectiveContract
+
+
+class ClarificationEngine:
+    """Interactive goal clarification engine that turns ambiguous goals into explicit contracts."""
+
+    def __init__(self, database: Any | None = None) -> None:
+        self.database = database
+        if database is not None and callable(getattr(database, "ensure_migrated", None)):
+            database.ensure_migrated()
+
+    def analyze(
+        self,
+        user_request: str,
+        *,
+        autonomy_mode: str = "APPROVED_PLAN",
+        permitted_workspaces: tuple[str, ...] = (),
+    ) -> ClarificationAnalysis:
+        contract = Planner.understand_request(
+            user_request,
+            autonomy_mode=autonomy_mode,
+            permitted_workspaces=permitted_workspaces,
+        )
+        questions: list[dict[str, str]] = []
+        for idx, issue in enumerate(contract.ambiguities, 1):
+            low = issue.lower()
+            if "internet" in low or "offline" in low:
+                questions.append(
+                    {
+                        "id": f"q_{idx}",
+                        "field": "network_policy",
+                        "question": "Should this objective run strictly offline using local files/models only, or use live public web search?",
+                    }
+                )
+            elif "destination" in low or "specification" in low:
+                questions.append(
+                    {
+                        "id": f"q_{idx}",
+                        "field": "project_target_and_spec",
+                        "question": "Which approved folder should hold the project (e.g. Documents/my_app), and what core features should it include?",
+                    }
+                )
+            elif "target file" in low or "path is missing" in low:
+                questions.append(
+                    {
+                        "id": f"q_{idx}",
+                        "field": "target_path",
+                        "question": "Please specify the exact target path inside an approved root (such as Documents/...).",
+                    }
+                )
+            else:
+                questions.append(
+                    {
+                        "id": f"q_{idx}",
+                        "field": f"detail_{idx}",
+                        "question": f"Please clarify: {issue}",
+                    }
+                )
+        return ClarificationAnalysis(
+            ambiguous=bool(contract.ambiguities),
+            ambiguities=contract.ambiguities,
+            questions=tuple(questions),
+            contract=contract,
+        )
+
+    def create_session(self, analysis: ClarificationAnalysis) -> str:
+        if self.database is None:
+            raise RuntimeError("ClarificationEngine requires a Database to persist sessions")
+        session_id = uuid.uuid4().hex[:16]
+        self.database.execute(
+            """INSERT INTO clarification_sessions(
+                session_id, user_request, autonomy_mode, ambiguities_json,
+                questions_json, contract_json, state
+            ) VALUES(?, ?, ?, ?, ?, ?, 'AWAITING_USER')""",
+            (
+                session_id,
+                redact_text(analysis.contract.user_request)[:4000],
+                analysis.contract.autonomy_mode,
+                json.dumps(redact_value(list(analysis.ambiguities)), ensure_ascii=False),
+                json.dumps(redact_value(list(analysis.questions)), ensure_ascii=False),
+                json.dumps(redact_value(analysis.contract.to_dict()), ensure_ascii=False),
+            ),
+        )
+        return session_id
+
+    def get_session(self, session_id: str) -> dict[str, Any] | None:
+        if self.database is None:
+            return None
+        row = self.database.fetch_one(
+            "SELECT * FROM clarification_sessions WHERE session_id = ?", (session_id,)
+        )
+        if row is None:
+            return None
+        out = dict(row)
+        out["ambiguities"] = json.loads(out.get("ambiguities_json") or "[]")
+        out["questions"] = json.loads(out.get("questions_json") or "[]")
+        out["answers"] = json.loads(out.get("answers_json") or "{}")
+        return redact_value(out)
+
+    def resolve_session(
+        self, session_id: str, answers: dict[str, str] | str
+    ) -> dict[str, Any]:
+        """Merge owner clarification answers into a disambiguated request ready for planning."""
+        if self.database is None:
+            raise RuntimeError("ClarificationEngine requires a Database to resolve sessions")
+        row = self.database.fetch_one(
+            "SELECT * FROM clarification_sessions WHERE session_id = ?", (session_id,)
+        )
+        if row is None:
+            raise PlanningError(f"Clarification session '{session_id}' not found")
+        if str(row["state"]) != "AWAITING_USER":
+            raise PlanningError(f"Clarification session '{session_id}' is already {row['state']}")
+
+        if isinstance(answers, str):
+            clean_ans = {"owner_clarification": redact_text(answers.strip())[:2000]}
+        elif isinstance(answers, dict):
+            clean_ans = {
+                str(k)[:64]: redact_text(str(v).strip())[:1000]
+                for k, v in answers.items()
+                if str(v).strip()
+            }
+        else:
+            raise PlanningError("Clarification answers must be a non-empty string or object")
+        if not clean_ans:
+            raise PlanningError("At least one non-empty clarification answer is required")
+
+        clarification_clause = "; ".join(f"{k}: {v}" for k, v in sorted(clean_ans.items()))
+        resolved_request = f"{row['user_request']} [Owner clarification — {clarification_clause}]"[:4000]
+        updated_contract = Planner.understand_request(
+            resolved_request, autonomy_mode=str(row["autonomy_mode"])
+        )
+        self.database.execute(
+            """UPDATE clarification_sessions
+               SET answers_json = ?, resolved_request = ?, contract_json = ?,
+                   state = 'RESOLVED', updated_at = datetime('now')
+               WHERE session_id = ? AND state = 'AWAITING_USER'""",
+            (
+                json.dumps(clean_ans, ensure_ascii=False),
+                resolved_request,
+                json.dumps(redact_value(updated_contract.to_dict()), ensure_ascii=False),
+                session_id,
+            ),
+        )
+        return {
+            "session_id": session_id,
+            "state": "RESOLVED",
+            "resolved_request": resolved_request,
+            "contract": updated_contract.to_dict(),
+        }

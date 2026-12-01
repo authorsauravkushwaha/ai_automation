@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from hinata.core.types import ActionRequest, AssistantResponse
-from hinata.main import desktop_import_error, desktop_status, emit_with_approvals
+from hinata.main import desktop_import_error, desktop_status, emit_with_approvals, main
 
 
 class CliTests(unittest.TestCase):
@@ -40,7 +40,26 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 status = json.loads(result.stdout)["ultron"]
                 self.assertEqual(status["enabled"], expected)
-                self.assertEqual(status["thinking_mode"], "ultra" if expected else "balanced")
+                default_mode = {"accelerated": "deep", "balanced": "balanced"}.get(
+                    status["configuration_resolution"]["hardware"]["profile_name"], "quick"
+                )
+                self.assertEqual(status["thinking_mode"], default_mode if expected else "balanced")
+
+    def test_model_benchmark_cli_emits_multi_sample_report(self) -> None:
+        config = SimpleNamespace(ollama=SimpleNamespace(provider="ollama"), interface=SimpleNamespace())
+        assistant = SimpleNamespace(close=Mock(), database=object())
+        report = {"available": True, "iterations": 5, "recommended_thinking_mode": "balanced"}
+        output = io.StringIO()
+        with patch("hinata.main.load_config", return_value=config), \
+                patch("hinata.main.HinataAssistant", return_value=assistant), \
+                patch("hinata.main.speaking_enabled", return_value=False), \
+                patch("hinata.main.run_hardware_benchmark", return_value=report) as benchmark, \
+                contextlib.redirect_stdout(output):
+            code = main(["model", "benchmark", "--iterations", "5"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output.getvalue()), report)
+        benchmark.assert_called_once_with(assistant, iterations=5)
+        assistant.close.assert_called_once()
 
     def test_one_shot_system_info(self) -> None:
         result = self.run_cli("ask", "system", "info")

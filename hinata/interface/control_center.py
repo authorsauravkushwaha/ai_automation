@@ -59,9 +59,12 @@ class AgentControlCenterDialog(QDialog):
         commander_btn.clicked.connect(self._toggle_commander)
         refresh_btn = QPushButton("Refresh All Panels")
         refresh_btn.clicked.connect(self.refresh_all)
+        checkpoint_btn = QPushButton("Sign Audit Checkpoint")
+        checkpoint_btn.clicked.connect(self._create_audit_checkpoint)
         top_bar.addWidget(briefing_btn)
         top_bar.addWidget(lockdown_btn)
         top_bar.addWidget(commander_btn)
+        top_bar.addWidget(checkpoint_btn)
         top_bar.addWidget(refresh_btn)
         outer.addLayout(top_bar)
 
@@ -115,9 +118,21 @@ class AgentControlCenterDialog(QDialog):
         self.tabs.addTab(page, "Task Board & Plan Graph")
         return editor
 
+    def _create_audit_checkpoint(self) -> None:
+        try:
+            checkpoint = self.assistant.orchestrator.create_signed_audit_checkpoint()
+            verified = self.assistant.orchestrator.verify_signed_audit_checkpoint(checkpoint)
+            QMessageBox.information(
+                self, "Signed Audit Checkpoint",
+                json.dumps({"checkpoint": checkpoint, "verification": verified}, indent=2),
+            )
+            self.refresh_all()
+        except Exception as exc:
+            QMessageBox.warning(self, "Audit Checkpoint", str(exc))
+
     def _change_autonomy(self) -> None:
         mode = str(self.autonomy_combo.currentData() or "APPROVED_PLAN")
-        self.assistant.orchestrator.set_autonomy_mode(mode)
+        self.assistant.set_autonomy_mode(mode)
 
     def _show_briefing(self) -> None:
         resp = self.assistant.process_text("executive briefing")
@@ -221,6 +236,7 @@ class AgentControlCenterDialog(QDialog):
             "autonomy_mode": self.assistant.orchestrator.autonomy_mode,
             "scheduled_daemons": self.assistant.scheduler.list_schedules(active_only=True),
             "metrics": self.assistant.tracer.metrics_snapshot(),
+            "agent_runtime": self.assistant.runtime_observability_snapshot(),
             "recent_runs": self.assistant.tracer.recent_runs(10),
         }
         self.dashboard_view.setPlainText(json.dumps(dash, indent=2, ensure_ascii=False))
@@ -228,6 +244,8 @@ class AgentControlCenterDialog(QDialog):
             json.dumps(
                 {
                     "tasks": self.assistant.tasks.dashboard_summary(),
+                    "dependency_waits": self.assistant.tasks.list_dependency_waits(),
+                    "task_dags": self.assistant.orchestrator.runtime_observability_snapshot()["recent_tasks"],
                     "playbooks": self.assistant.playbooks.list_playbooks(),
                 },
                 indent=2,
@@ -240,6 +258,7 @@ class AgentControlCenterDialog(QDialog):
                     "manifests": self.assistant.agent_registry.list_manifests(),
                     "health": self.assistant.agent_registry.health_snapshot(),
                     "active_locks": self.assistant.agent_registry.locks.active_locks(),
+                    "recent_iterations": self.assistant.orchestrator.runtime_observability_snapshot()["specialist_iterations"],
                 },
                 indent=2,
                 ensure_ascii=False,
@@ -289,7 +308,9 @@ class AgentControlCenterDialog(QDialog):
                     "recommended_lenovo_loq_fleet": select_optimal_fleet_pack(hardware).to_dict(),
                     "local_sd_turbo_ready": is_model_ready(model_directory(self.assistant.config.data_dir)),
                     "configured_model_roles": {
-                        "chat": self.assistant.config.ollama.model,
+                        "chat": (self.assistant.config.ollama.api_model
+                                 if self.assistant.config.ollama.provider == "openai_compatible"
+                                 else self.assistant.config.ollama.model),
                         "planner": self.assistant.config.ollama.planner_model,
                         "coder": self.assistant.config.ollama.coding_model,
                         "reviewer": self.assistant.config.ollama.reviewer_model,
@@ -297,6 +318,8 @@ class AgentControlCenterDialog(QDialog):
                         "embedding": self.assistant.config.ollama.embedding_model,
                     },
                     "fallback_events": self.assistant.llm.fallback_events,
+                    "benchmark_history": self.assistant.orchestrator.benchmark_store.history(25),
+                    "project_releases": self.assistant.orchestrator.runtime_observability_snapshot()["project_releases"],
                 },
                 indent=2,
                 ensure_ascii=False,

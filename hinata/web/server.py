@@ -32,7 +32,7 @@ from typing import Any
 
 from hinata import __version__
 from hinata.core.assistant import HinataAssistant
-from hinata.core.types import AssistantResponse
+from hinata.core.types import ActionRequest, AssistantResponse
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 _MAX_BODY_BYTES = 64 * 1024
@@ -73,6 +73,7 @@ def _serialize_response(response: AssistantResponse) -> dict[str, Any]:
         ],
         "thinking": thinking if isinstance(thinking, dict) else None,
         "task_id": task_id if isinstance(task_id, str) else None,
+        "goal_run": response.data.get("goal_run") if isinstance(response.data.get("goal_run"), dict) else None,
     }
 
 
@@ -115,12 +116,16 @@ class WebApp:
                 "version": __version__,
                 "owner": assistant.personality.owner_name,
                 "llm_enabled": bool(assistant.orchestrator.llm_enabled),
-                "model": assistant.config.ollama.model or "(first installed model)",
+                "model": (assistant.config.ollama.api_model if assistant.config.ollama.provider == "openai_compatible"
+                          else assistant.config.ollama.model or "(first installed model)"),
+                "model_provider": assistant.config.ollama.provider,
                 "autonomy_mode": assistant.orchestrator.autonomy_mode,
                 "thinking": assistant.thinking_status(),
+                "ultron": assistant.ultron_status(),
                 "strict_offline": assistant.config.security.strict_offline,
                 "web_search_enabled": assistant.config.security.web_search_enabled,
                 "approval_pending": self.pending is not None,
+                "runtime": assistant.runtime_observability_snapshot(),
             }
 
     def history(self, limit: int = 30) -> list[dict[str, Any]]:
@@ -171,7 +176,18 @@ class WebApp:
                     pending.plan_actions,
                     task_id=task_id if isinstance(task_id, str) and task_id else None,
                     source="text",
+                    confirmed_plan=True,
                 )
+                if pending.data.get("autonomous_goal") and isinstance(task_id, str) and task_id:
+                    goal = str(pending.data.get("goal_text", ""))
+                    mode = str(pending.data.get("autonomy_mode", "APPROVED_PLAN"))
+                    result = self.assistant.run_autonomous_goal(
+                        goal, autonomy_mode=mode, task_id=task_id, skip_clarification=True
+                    )
+                    response = AssistantResponse(
+                        result.summary, result.accepted, result.status,
+                        data={"task_id": result.final_task_id, "goal_run": result.to_dict()},
+                    )
             elif pending.action is not None:
                 if pending.needs_pin:
                     if not isinstance(pin, str) or not pin:
@@ -194,6 +210,120 @@ class WebApp:
             status = self.assistant.thinking_status()
             status["resolved"] = resolved
             return 200, status
+
+    def autonomous_goal(self, text: Any, autonomy_mode: Any = "LOW_RISK_AUTONOMY", max_cycles: Any = 3) -> tuple[int, dict[str, Any]]:
+        if not isinstance(text, str) or not text.strip() or len(text) > _MAX_TEXT_CHARS:
+            return 400, {"error": "invalid_goal", "message": "Provide a non-empty goal within the request limit."}
+        allowed = {"SUGGEST_ONLY", "APPROVED_PLAN", "LOW_RISK_AUTONOMY", "OFFLINE_AUTONOMY"}
+        if autonomy_mode not in allowed or type(max_cycles) is not int or not 1 <= max_cycles <= 5:
+            return 400, {"error": "invalid_goal_policy", "message": "Unsupported autonomy mode or cycle budget."}
+        with self.lock:
+            if self.pending is not None:
+                return 409, {"error": "approval_pending", "message": "Resolve the pending approval first."}
+            result = self.assistant.run_autonomous_goal(text.strip(), autonomy_mode=autonomy_mode, max_cycles=max_cycles)
+            if result.status == "AWAITING_APPROVAL":
+                gate = result.pending_gate
+                gate_task_id = result.final_task_id or str(gate.get("task_id", ""))
+                if gate.get("kind") == "action_confirmation":
+                    action = ActionRequest(str(gate.get("tool", "")), dict(gate.get("arguments") or {}))
+                    pending = AssistantResponse(
+                        result.summary, False,
+                        "pin_required" if gate.get("needs_pin") else "confirmation_required",
+                        action=action,
+                        data={"goal_run": result.to_dict(), "autonomous_goal": True,
+                        "goal_text": text.strip(), "autonomy_mode": autonomy_mode},
+                    )
+                    return 200, self._capture(pending)
+                if gate_task_id:
+                    try:
+                        plan = self.assistant.orchestrator.agent_runtime._restore_plan(
+                            gate_task_id, allow_confirm=True
+                        )
+                        pending = AssistantResponse(
+                            result.summary, False, "plan_confirmation_required",
+                            data={
+                                "task_id": gate_task_id,
+                                "autonomous_goal": True,
+                                "goal_text": text.strip(),
+                                "autonomy_mode": autonomy_mode,
+                                "goal_run": result.to_dict(),
+                            },
+                            plan_actions=list(plan.steps),
+                        )
+                        return 200, self._capture(pending)
+                    except Exception:
+                        pass
+            return 200, {
+                "text": result.summary, "success": result.accepted, "status": result.status,
+                "needs_confirmation": False, "needs_plan_confirmation": False,
+                "needs_pin": False, "action": None, "plan_actions": [],
+                "task_id": result.final_task_id or None, "goal_run": result.to_dict(),
+            }
+
+    def start_background_goal(
+        self, text: Any, autonomy_mode: Any = "LOW_RISK_AUTONOMY", max_cycles: Any = 3,
+    ) -> tuple[int, dict[str, Any]]:
+        if not isinstance(text, str) or not text.strip() or len(text) > _MAX_TEXT_CHARS:
+            return 400, {"error": "invalid_goal", "message": "Provide a non-empty goal within the request limit."}
+        allowed = {"SUGGEST_ONLY", "APPROVED_PLAN", "LOW_RISK_AUTONOMY", "OFFLINE_AUTONOMY"}
+        if autonomy_mode not in allowed or type(max_cycles) is not int or not 1 <= max_cycles <= 5:
+            return 400, {"error": "invalid_goal_policy", "message": "Unsupported autonomy mode or cycle budget."}
+        with self.lock:
+            if self.pending is not None:
+                return 409, {"error": "approval_pending", "message": "Resolve the pending approval first."}
+            try:
+                run = self.assistant.start_autonomous_goal(
+                    text.strip(), autonomy_mode=autonomy_mode, max_cycles=max_cycles
+                )
+            except ValueError as exc:
+                return 400, {"error": "invalid_goal", "message": str(exc)[:300]}
+            return 202, {"goal_run": run, "status_url": f"/api/goal-runs/{run['run_id']}"}
+
+    def goal_run(self, run_id: Any) -> tuple[int, dict[str, Any]]:
+        if not isinstance(run_id, str) or not run_id or len(run_id) > 80:
+            return 400, {"error": "invalid_run_id", "message": "A valid run ID is required."}
+        result = self.assistant.orchestrator.autonomous_goal_status(run_id)
+        return (200, {"goal_run": result}) if result else (404, {"error": "run_not_found", "message": "Goal run was not found."})
+
+    def approve_goal_run(self, run_id: Any, approved: Any) -> tuple[int, dict[str, Any]]:
+        if not isinstance(run_id, str) or not run_id or len(run_id) > 80 or not isinstance(approved, bool):
+            return 400, {"error": "invalid_approval", "message": "Provide a run_id and boolean approved value."}
+        try:
+            return 200, self.assistant.orchestrator.resume_autonomous_goal(run_id, approved=approved)
+        except ValueError as exc:
+            return 409, {"error": "approval_refused", "message": str(exc)[:300]}
+
+    def cancel_goal_run(self, run_id: Any) -> tuple[int, dict[str, Any]]:
+        if not isinstance(run_id, str) or not run_id or len(run_id) > 80:
+            return 400, {"error": "invalid_run_id", "message": "A valid run ID is required."}
+        try:
+            return 200, self.assistant.orchestrator.cancel_autonomous_goal(run_id)
+        except ValueError as exc:
+            return 409, {"error": "cancel_refused", "message": str(exc)[:300]}
+
+    def specialist_goal(self, agent_id: Any, objective: Any, max_iterations: Any = 3) -> tuple[int, dict[str, Any]]:
+        if not isinstance(agent_id, str) or not isinstance(objective, str) or not objective.strip():
+            return 400, {"error": "invalid_specialist", "message": "agent_id and objective are required."}
+        if type(max_iterations) is not int or not 1 <= max_iterations <= 6:
+            return 400, {"error": "invalid_iteration_budget", "message": "max_iterations must be 1..6."}
+        with self.lock:
+            if self.pending is not None:
+                return 409, {"error": "approval_pending", "message": "Resolve the pending approval first."}
+            try:
+                result = self.assistant.run_specialist_goal(
+                    agent_id=agent_id, objective=objective.strip(), max_iterations=max_iterations
+                )
+            except (KeyError, ValueError) as exc:
+                return 400, {"error": "invalid_specialist", "message": str(exc)[:300]}
+            return 200, result
+
+    def signed_checkpoint(self) -> tuple[int, dict[str, Any]]:
+        with self.lock:
+            try:
+                checkpoint = self.assistant.orchestrator.create_signed_audit_checkpoint()
+                return 200, {"checkpoint": checkpoint, "verification": self.assistant.orchestrator.verify_signed_audit_checkpoint(checkpoint)}
+            except (RuntimeError, ValueError) as exc:
+                return 409, {"error": "checkpoint_failed", "message": str(exc)[:300]}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -305,6 +435,17 @@ class _Handler(BaseHTTPRequestHandler):
             if path == "api/history":
                 self._send_json(200, self.app.history())
                 return
+            if path == "api/runtime":
+                self._send_json(200, self.app.assistant.runtime_observability_snapshot())
+                return
+            if path == "api/goal-runs":
+                self._send_json(200, {"goal_runs": self.app.assistant.orchestrator.agent_runtime.list_goal_runs()})
+                return
+            if path.startswith("api/goal-runs/"):
+                run_id = path.removeprefix("api/goal-runs/")
+                code, result = self.app.goal_run(run_id)
+                self._send_json(code, result)
+                return
         self._send_json(404, {"error": "not_found", "message": "Unknown path."})
 
     def do_POST(self) -> None:  # noqa: N802
@@ -335,6 +476,26 @@ class _Handler(BaseHTTPRequestHandler):
             code, result = self.app.approve(approved, pin if isinstance(pin, str) else None)
         elif path == "api/think":
             code, result = self.app.think(str(payload.get("mode", "")))
+        elif path == "api/goal":
+            code, result = self.app.autonomous_goal(
+                payload.get("text"), payload.get("autonomy_mode", "LOW_RISK_AUTONOMY"),
+                payload.get("max_cycles", 3),
+            )
+        elif path == "api/goal/start":
+            code, result = self.app.start_background_goal(
+                payload.get("text"), payload.get("autonomy_mode", "LOW_RISK_AUTONOMY"),
+                payload.get("max_cycles", 3),
+            )
+        elif path == "api/goal/cancel":
+            code, result = self.app.cancel_goal_run(payload.get("run_id"))
+        elif path == "api/goal/approve":
+            code, result = self.app.approve_goal_run(payload.get("run_id"), payload.get("approved"))
+        elif path == "api/specialist":
+            code, result = self.app.specialist_goal(
+                payload.get("agent_id"), payload.get("objective"), payload.get("max_iterations", 3)
+            )
+        elif path == "api/audit-checkpoint":
+            code, result = self.app.signed_checkpoint()
         else:
             code, result = 404, {"error": "not_found", "message": "Unknown path."}
         self._send_json(code, result)

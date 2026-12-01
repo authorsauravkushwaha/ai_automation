@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -19,7 +22,7 @@ from hinata.core.observability import TraceRecorder
 from hinata.core.reasoning import keywords, requirement_coverage
 from hinata.core.tool_registry import ToolRegistry
 from hinata.core.types import ActionRequest, ActionResult, AssistantResponse
-from hinata.main import persist_thinking_mode
+from hinata.main import _configuration_write_lock, persist_thinking_mode, run_hardware_benchmark
 from hinata.tasks.scheduler import validated_budget
 from tests.helpers import make_assistant
 
@@ -47,6 +50,90 @@ class UltronRemediationTests(unittest.TestCase):
         self.assertEqual(status["autonomy_mode"], "SUGGEST_ONLY")
         self.assertFalse(self.assistant.thinking_status()["enabled"])
 
+    def test_default_preset_adapts_to_hardware_and_preserves_explicit_modes(self):
+        expected = {"conservative_cpu": "quick", "balanced": "balanced", "accelerated": "deep"}
+        for profile, mode in expected.items():
+            with self.subTest(profile=profile), patch.object(
+                self.assistant.hardware, "detect",
+                return_value={"recommended_profile": {"profile_name": profile}},
+            ):
+                self.assistant.set_ultron_mode(True)
+                self.assertEqual(self.assistant.thinking.mode, mode)
+                self.assistant.set_ultron_mode(False)
+        self.assistant.config.thinking.mode = "deep"
+        self.assistant.config.explicit_thinking_mode = True
+        with patch.object(
+            self.assistant.hardware, "detect",
+            return_value={"recommended_profile": {"profile_name": "conservative_cpu"}},
+        ):
+            self.assistant.set_ultron_mode(True)
+        self.assertEqual(self.assistant.thinking.mode, "deep")
+
+    def test_runtime_resolution_does_not_claim_unready_model_is_operational(self):
+        self.assistant.orchestrator.llm_enabled = True
+        self.assistant.set_thinking_mode("deep")
+        with patch.object(self.assistant.llm, "status", return_value={
+            "available": False, "installed": False, "model": "qwen-test",
+        }):
+            thinking = self.assistant.thinking_status()
+            ultron = self.assistant.ultron_status()
+        self.assertTrue(thinking["configured_enabled"])
+        self.assertTrue(thinking["runtime_enabled"])
+        self.assertFalse(thinking["enabled"])
+        self.assertFalse(ultron["deliberation_available"])
+        self.assertEqual(thinking["availability"], "service_unavailable")
+
+    def test_hardware_benchmark_aggregates_repeated_local_samples(self):
+        samples = iter([
+            {"available": True, "model_identity": "qwen:test", "time_to_first_token_ms": 100 + index * 10,
+             "total_latency_ms": 300 + index * 100, "estimated_tokens_per_second": 10 + index,
+             "json_valid": index != 1}
+            for index in range(3)
+        ])
+        with patch.object(self.assistant.hardware, "detect", return_value={
+            "recommended_profile": {"profile_name": "balanced", "total_ram_gb": 8},
+        }), patch.object(self.assistant.llm, "benchmark", side_effect=lambda: next(samples)) as benchmark:
+            report = run_hardware_benchmark(self.assistant, iterations=3)
+        self.assertTrue(report["available"])
+        self.assertEqual(report["recommended_thinking_mode"], "balanced")
+        self.assertEqual(report["effective_thinking_mode"], self.assistant.thinking.mode)
+        self.assertEqual(report["median"]["total_latency_ms"], 400)
+        self.assertEqual(report["valid_json_runs"], 2)
+        self.assertEqual(benchmark.call_count, 3)
+
+    def test_hardware_benchmark_refuses_remote_provider_and_bounds_iterations(self):
+        self.assistant.config.ollama.provider = "openai_compatible"
+        with patch.object(self.assistant.llm, "benchmark") as benchmark:
+            report = run_hardware_benchmark(self.assistant, iterations=1)
+        self.assertFalse(report["available"])
+        self.assertIn("no provider switch", report["error"])
+        benchmark.assert_not_called()
+        for invalid in (0, 11, True, 1.5):
+            with self.subTest(iterations=invalid), self.assertRaises(ValueError):
+                run_hardware_benchmark(self.assistant, iterations=invalid)
+
+    def test_runtime_configuration_and_status_surfaces_agree(self):
+        status = self.assistant.status(check_model=False)
+        self.assertFalse(status["thinking"]["enabled"])
+        self.assertFalse(status["ultron"]["deliberation_available"])
+        self.assertEqual(
+            status["thinking"]["configuration_resolution"],
+            status["ultron"]["configuration_resolution"],
+        )
+        self.assertEqual(status["thinking"]["availability"], "inference_disabled")
+
+    def test_remote_provider_readiness_is_unverified_not_enabled(self):
+        self.assistant.config.ollama.provider = "openai_compatible"
+        self.assistant.orchestrator.llm_enabled = True
+        self.assistant.set_thinking_mode("deep")
+        with patch.object(self.assistant.llm, "status", return_value={
+            "available": True, "installed": True, "model": "remote-model",
+        }):
+            status = self.assistant.thinking_status()
+        self.assertIsNone(status["model_ready"])
+        self.assertEqual(status["availability"], "configured_unverified")
+        self.assertFalse(status["enabled"])
+
     def test_preset_off_preserves_intervening_owner_edit(self):
         self.assistant.set_ultron_mode(True)
         self.assistant.set_thinking_mode("deep")
@@ -63,6 +150,84 @@ class UltronRemediationTests(unittest.TestCase):
         self.assertEqual(tomllib.loads(path.read_text())["thinking"]["mode"], "deep")
         self.assertFalse((self.root / "wrong.toml").exists())
         self.assertFalse(list(self.root.glob(".hinata-config-*")))
+
+    def test_config_persistence_serializes_concurrent_writers_atomically(self):
+        path = self.root / "concurrent.toml"
+        path.write_text("[thinking]\nmode = 'balanced'\nmax_seconds = 80\n", encoding="utf-8")
+        (self.root / ".hinata-config-concurrent.toml-crash.tmp").write_text("partial", encoding="utf-8")
+        self.assistant.config.source_path = path
+        modes = ["deep", "quick", "off", "balanced", "ultra"] * 3
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            written = list(pool.map(lambda mode: persist_thinking_mode(self.assistant.config, mode), modes))
+        parsed = tomllib.loads(path.read_text(encoding="utf-8"))
+        self.assertIn(parsed["thinking"]["mode"], {"deep", "quick", "off", "balanced", "ultra"})
+        self.assertEqual(parsed["thinking"]["max_seconds"], 80)
+        self.assertEqual(written, [str(path)] * len(modes))
+        self.assertEqual(len(re.findall(r"(?m)^\s*mode\s*=", path.read_text(encoding="utf-8"))), 1)
+        self.assertFalse(list(self.root.glob(".hinata-config-*.tmp")))
+
+    def test_config_persistence_lock_serializes_separate_processes(self):
+        path = self.root / "processes.toml"
+        path.write_text("[thinking]\nmode = 'balanced'\nmax_seconds = 80\n", encoding="utf-8")
+        script = (
+            "from pathlib import Path; from types import SimpleNamespace; "
+            "from hinata.main import persist_thinking_mode; import sys; "
+            "cfg = SimpleNamespace(source_path=Path(sys.argv[1]), "
+            "thinking=SimpleNamespace(mode='balanced'), explicit_thinking_mode=False); "
+            "persist_thinking_mode(cfg, sys.argv[2])"
+        )
+        modes = ["deep", "quick", "off", "ultra"]
+        children = [
+            subprocess.Popen([sys.executable, "-c", script, str(path), mode])
+            for mode in modes
+        ]
+        self.assertEqual([child.wait(timeout=20) for child in children], [0] * len(children))
+        parsed = tomllib.loads(path.read_text(encoding="utf-8"))
+        self.assertIn(parsed["thinking"]["mode"], set(modes))
+        self.assertEqual(parsed["thinking"]["max_seconds"], 80)
+        self.assertEqual(len(re.findall(r"(?m)^\s*mode\s*=", path.read_text(encoding="utf-8"))), 1)
+
+    def test_config_lock_recovers_after_process_crashes_while_holding_lock(self):
+        path = self.root / "crash-recovery.toml"
+        path.write_text("[thinking]\nmode = 'balanced'\nmax_seconds = 80\n", encoding="utf-8")
+        child_script = (
+            "from pathlib import Path\nimport os, sys\n"
+            "from hinata.main import _configuration_write_lock\n"
+            "path = Path(sys.argv[1])\n"
+            "with _configuration_write_lock(path):\n"
+            "    Path(sys.argv[2]).write_text('partial', encoding='utf-8')\n"
+            "    os._exit(23)\n"
+        )
+        stale_temp = self.root / f".hinata-config-{path.name}-crashed.tmp"
+        crashed = subprocess.run(
+            [sys.executable, "-c", child_script, str(path), str(stale_temp)],
+            timeout=20, check=False,
+        )
+        self.assertEqual(crashed.returncode, 23)
+        self.assertTrue(stale_temp.exists())
+        from types import SimpleNamespace
+        crash_config = SimpleNamespace(
+            source_path=path,
+            thinking=SimpleNamespace(mode="balanced"),
+            explicit_thinking_mode=False,
+        )
+        persist_thinking_mode(crash_config, "deep")
+        self.assertEqual(tomllib.loads(path.read_text(encoding="utf-8"))["thinking"]["mode"], "deep")
+        self.assertFalse(stale_temp.exists())
+
+    def test_config_lock_windows_backend_uses_bounded_msvcrt_locking(self):
+        import types
+
+        lock_calls = []
+        fake_msvcrt = types.SimpleNamespace(
+            LK_NBLCK=1, LK_UNLCK=2,
+            locking=lambda fd, operation, length: lock_calls.append((operation, length)),
+        )
+        path = self.root / "windows-lock.toml"
+        with patch.dict("sys.modules", {"msvcrt": fake_msvcrt}), patch("hinata.main.os.name", "nt"):
+            with _configuration_write_lock(path, timeout_seconds=0.2):
+                self.assertTrue(path.with_name(path.name + ".lock").exists())
+        self.assertEqual(lock_calls, [(fake_msvcrt.LK_NBLCK, 1), (fake_msvcrt.LK_UNLCK, 1)])
 
     def test_schedule_rejects_truncation_and_bad_types(self):
         for options in ({"request_text": "x" * 2001}, {"requires_online": 2},

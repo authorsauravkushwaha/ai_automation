@@ -1,11 +1,41 @@
 # HINATA J.A.R.V.I.S. capability matrix and gap register
 
-**Audit basis:** working tree on branch `arena/cb618032-ai-automation`, compared with
-base commit `ea3eb9b505df742b382010a67dfa98b5116ad068` (audited on 2026-11-15 UTC).
-The implementation and tests listed here include the current uncommitted working-tree
-changes; no commit or hardware acceptance is implied.
+**Historical baseline:** this register began from working tree `arena/cb618032-ai-automation`,
+base `ea3eb9b505df742b382010a67dfa98b5116ad068` (2026-11-15 UTC).
+
+**Current reconciliation (2026-11-30 UTC):** reviewed on the active branch
+`arena/55d89e34-ai-automation`, HEAD `b74dce9aef4b99020da44f46bbf050178aeaefeb`, which matched
+`origin/main` at audit start. The existing uncommitted upgrade work is included in current capability
+statements; it is not merged or a production/hardware validation. The original U001–U100 identifiers
+remain in `docs/ULTRON_REMEDIATION.md`; older line references and result totals are historical.
 
 This register is intentionally maintained as machine-readable JSON inside this Markdown file. It records what the code actually proves; a manifest, UI panel, mock, or class name is not treated as operational evidence.
+
+## Agent Runtime 2.0 update (2026-11-30)
+
+This update supersedes capability-state and limitation statements below where they conflict.
+The repository now includes persistent iterative specialist assignments, bounded autonomous
+execute-observe-review-replan cycles, startup crash reconciliation, drift-checked file
+compensation, dependency waits, bounded filesystem watch triggers, benchmark persistence and
+routing, and the Project Factory release path. These closures are code-level implementations;
+they do not claim production-scale autonomy or hardware validation.
+
+| Capability | Current disposition | Evidence / boundary |
+|---|---|---|
+| Closed-loop autonomous goals | Implemented, bounded | `hinata/agents/mission.py`; task checkpoints, independent `ObjectiveAcceptanceEngine`, reviewer rejection repair; only low-risk tools may auto-run, and unverified/general effects pause for humans. |
+| Iterative specialists | Implemented, policy-gated | `AgentRegistry.delegate_iterative_subtask`, persisted `agent_assignment_iterations`, testing specialist; proposals pass central authorization and reviewer contradictions feed another iteration. Synthesis can use local Ollama or an explicitly configured OpenAI-compatible endpoint. |
+| Recovery and compensation | Implemented, conservative | startup lease sweep and schedule-attempt parking; `UNKNOWN_OUTCOME` is not replayed or rolled back. Compensation is limited to declared reversible local file/folder/workspace operations with drift checks. |
+| Project Factory and release | Implemented, bounded | iterative tests/polyglot repair, reproducible tar + CycloneDX SBOM + Ed25519 provenance, independent verification, local smoke-tested staging, or pinned-SSH remote staging with digest verification, atomic activation, constrained health probing, and conditional rollback. SSH staging does not execute app-supplied commands. |
+| Benchmarks and routing | Implemented, measured locally | SQLite benchmark history informs unpinned local role selection; model benchmark execution still requires a running compatible Ollama model and results are not a general quality score. |
+| Runtime visibility and audit checkpoint | Implemented, surfaced | CLI runtime snapshot, Web API goal/specialist/runtime/checkpoint routes, Control Center runtime panels. The web UI shows bounded snapshot data; it is not a distributed live event stream. |
+| Proactive watches | Partial | Persistent triggers can run automatically in a bounded background polling loop when `agentic.watch_triggers_enabled = true`; OS-native event notifications and service installation remain out of scope. |
+
+### Current audit evidence and limits
+
+- The original U001–U100 identifiers are retained in `docs/ULTRON_REMEDIATION.md`; its 100-row matrix records 62 implemented, 27 partial, and 11 open at the latest documented review. These are working-tree dispositions, not claims that every item is fixed on `main` or production-validated.
+- At the current branch baseline, `HEAD` is `b74dce9aef4b99020da44f46bbf050178aeaefeb`, identical to `origin/main`; the active checkout already contains 43 modified/untracked paths from prior upgrade work. Those changes are preserved and must be assessed as the current candidate implementation, not discarded or duplicated.
+- Candidate-tree validation: `scripts/run_tests.py` passed 856 tests with 70 skipped; `compileall` and `git diff --check` passed. This is Linux portable-suite evidence only. Ruff and mypy are configured in CI but unavailable in this sandbox, and CI/Windows/hardware/live-model runs were not performed as part of this audit.
+- The historical U001–U100 source audit predates this base. Its reproduction labels and line references are not assumed to describe current `HEAD`; the remediation matrix is the working-tree crosswalk. Residual rows remain explicitly partial/open above and in the original-ID matrix.
 
 ## Capability matrix
 
@@ -28,7 +58,7 @@ This register is intentionally maintained as machine-readable JSON inside this M
       "state": "IMPLEMENTED_AND_TESTED",
       "evidence": ["hinata/agents/runtime.py", "hinata/agents/registry.py", "hinata/core/orchestrator.py", "tests/test_agentic_runtime.py"],
       "validation": ["strict mocked model report", "tool-scope rejection", "report persistence", "delegation cycle/depth/lock checks"],
-      "limitation": "The model-backed preflight is bounded and is not yet a multi-iteration specialist work loop."
+      "limitation": "Specialists now run persisted bounded iterations with reviewer handoff; effective repair quality depends on the configured local model and central policy can still pause side effects."
     },
     {
       "id": "CAP-OBJECTIVE-CONTRACT",
@@ -36,7 +66,7 @@ This register is intentionally maintained as machine-readable JSON inside this M
       "state": "IMPLEMENTED_AND_TESTED",
       "evidence": ["hinata/core/planner.py", "hinata/tasks/store.py"],
       "validation": ["contract fields are serialized with tasks", "confirmed/inferred/observed fields remain distinct"],
-      "limitation": "Ambiguity detection is conservative heuristics; a full interactive clarification dialogue is not implemented."
+      "limitation": "Clarification remains conservative heuristic questions returned to the caller; it is not a continuously interactive dialogue or a guarantee of complete requirements capture."
     },
     {
       "id": "CAP-DURABLE-TASK-LIFECYCLE",
@@ -44,7 +74,7 @@ This register is intentionally maintained as machine-readable JSON inside this M
       "state": "PARTIAL",
       "evidence": ["hinata/tasks/store.py", "hinata/database/migrations.py", "tests/test_task_checkpoints.py"],
       "validation": ["atomic claim", "crash uncertainty", "idempotency ledger", "pause/resume/reconciliation tests"],
-      "limitation": "All requested lifecycle states exist as policy vocabulary, but scheduler-driven restart/resume and full compensation are not complete."
+      "limitation": "Startup reconciliation and drift-checked compensation are wired; compensation covers only declared reversible effects, and unknown outcomes always require manual reconciliation rather than replay."
     },
     {
       "id": "CAP-TRUTHFUL-PROJECT-VERIFICATION",
@@ -60,7 +90,7 @@ This register is intentionally maintained as machine-readable JSON inside this M
       "state": "PARTIAL",
       "evidence": ["hinata/database/migrations.py", "hinata/core/jarvis_models.py", "tests/test_jarvis_models.py"],
       "validation": ["status and verification records persist in SQLite"],
-      "limitation": "Requirements, architecture decisions, dependency inventory, source indexing refresh, and resume UI are not complete."
+      "limitation": "The persistent project registry and release records exist; project understanding and resume remain bounded local workflows rather than broad portfolio-scale project memory."
     },
     {
       "id": "CAP-INCREMENTAL-SOFTWARE-FACTORY",
@@ -68,7 +98,7 @@ This register is intentionally maintained as machine-readable JSON inside this M
       "state": "PARTIAL",
       "evidence": ["hinata/automation/workspace.py", "hinata/core/jarvis_models.py"],
       "validation": ["bounded patch staging", "pre-image hashes", "rollback", "offline sandbox"],
-      "limitation": "Initial model generation remains one bounded response; iterative patch/repair/review loops and broad language adapters are not complete."
+      "limitation": "Iterative patch/test/polyglot repair is bounded and local; arbitrary-language compiler coverage and guaranteed repair quality are not provided."
     },
     {
       "id": "CAP-MODEL-FLEET-ROUTING",
@@ -76,15 +106,15 @@ This register is intentionally maintained as machine-readable JSON inside this M
       "state": "PARTIAL",
       "evidence": ["hinata/core/providers.py", "hinata/core/llm_manager.py", "tests/test_agentic_runtime.py"],
       "validation": ["role selection", "strict pin/no silent fallback", "hardware profile unit tests"],
-      "limitation": "Digests and measured latency/throughput are not persisted as a benchmark history; no real-model result is retained in this audit."
+      "limitation": "Measured local latency/throughput and JSON validity are persisted and can rank unpinned role choices; benchmark scores do not establish model correctness or general capability."
     },
     {
       "id": "CAP-PACKAGE-RELEASE-SUPPLY-CHAIN",
       "request_path": "verified project -> reproducible package -> signed artifact -> owner-approved publish/deploy",
-      "state": "NOT_IMPLEMENTED",
-      "evidence": ["docs/STAGE_STATUS.md", "hinata/core/jarvis_models.py"],
-      "validation": ["No package, signing, publish, or deploy path is exposed by the project factory."],
-      "limitation": "The current build path stops at bounded local generation and offline checks; it does not package, sign, publish, or deploy artifacts."
+      "state": "IMPLEMENTED_NOT_HARDWARE_VALIDATED",
+      "evidence": ["hinata/agents/project_factory.py", "hinata/database/migrations.py", "tests/test_agent_runtime_v2.py"],
+      "validation": ["reproducible archive and SBOM", "Ed25519 signature verification", "local staging smoke checks", "pinned-SSH remote digest verification, atomic pointer switch, constrained health probe, and conditional rollback"],
+      "limitation": "Remote health verification requires an explicitly configured HTTPS endpoint on the SSH host or HTTP loopback endpoint; the deployer does not run arbitrary application commands. Public transparency, external artifact registries, and independent production security review are not provided."
     },
     {
       "id": "CAP-VOICE-VISION-DESKTOP",
@@ -124,7 +154,7 @@ This register is intentionally maintained as machine-readable JSON inside this M
       "state": "PARTIAL",
       "evidence": ["hinata/tasks/scheduler.py", "hinata/tasks/playbooks.py", "tests/test_agentic_runtime.py"],
       "validation": ["offline schedule blocking", "run caps", "playbook validation"],
-      "limitation": "File/project/system event watchers, leases, cooldown policy, and operational disable UI are incomplete."
+      "limitation": "Bounded local filesystem watches with cooldown and fire caps can be polled; no always-on OS event watcher is started by default."
     },
     {
       "id": "CAP-OPERATIONAL-CONTROL-CENTER",
@@ -132,7 +162,7 @@ This register is intentionally maintained as machine-readable JSON inside this M
       "state": "PARTIAL",
       "evidence": ["hinata/interface/control_center.py", "hinata/interface/main_window.py"],
       "validation": ["offscreen GUI construction tests"],
-      "limitation": "Several requested panels do not yet expose full live DAG, project studio, model benchmark, and evidence data."
+      "limitation": "Runtime state is visible through bounded snapshots and signed checkpoints; no distributed streaming dashboard or production alerting is claimed."
     }
   ]
 }
@@ -146,37 +176,37 @@ This register is intentionally maintained as machine-readable JSON inside this M
     "id": "GAP-AGENT-001",
     "severity": "medium",
     "affected_files": ["hinata/agents/runtime.py", "hinata/agents/registry.py", "hinata/core/orchestrator.py"],
-    "impact": "Model-backed specialist work is currently a strict preflight plus centrally executed bounded actions, not a multi-iteration worker loop.",
-    "proposed_repair": "Persist assignment context and observations per iteration; add bounded specialist repair/retry reports and reviewer handoff without granting agents direct side effects.",
-    "tests": ["model report schema", "scope bypass", "cancellation", "per-agent budgets", "independent reviewer rejection"],
-    "status": "OPEN"
+    "impact": "Persistent, bounded multi-iteration specialist assignments and reviewer handoff now exist; this remains a single-process coordinator, not a distributed team or proof of independent model intelligence.",
+    "proposed_repair": "Validate long-lived recovery, fair per-agent budget allocation, and reviewer evidence quality; preserve central authorization for every proposed action.",
+    "tests": ["model report schema", "scope bypass", "cancellation", "iteration persistence", "reviewer rejection and repair"],
+    "status": "PARTIAL"
   },
   {
     "id": "GAP-PROJECT-001",
     "severity": "high",
     "affected_files": ["hinata/core/jarvis_models.py", "hinata/automation/workspace.py"],
-    "impact": "Project creation is still an initial scaffold/template path; it cannot yet resume a substantial project through discover-to-release iterations.",
-    "proposed_repair": "Add a ProjectFactory state machine with bounded file patch proposals, language adapters, focused test/debug/repair cycles, project memory, and owner acceptance checkpoints.",
-    "tests": ["multi-iteration resume", "repair convergence", "unrelated Git changes", "package reproducibility", "secret exclusion"],
-    "status": "OPEN"
+    "impact": "A persistent ProjectFactory now supports bounded iteration/repair, verification, signed packaging, and gated local or pinned-SSH staging; full requirements discovery, architecture records, broad language build coverage, and restartable end-to-end project memory remain incomplete.",
+    "proposed_repair": "Extend persisted requirements/architecture/file/test history and owner acceptance across restart; keep patch scope, pre-image checks, rollback, and deploy approval enforced.",
+    "tests": ["repair convergence", "unrelated Git changes", "package reproducibility", "secret exclusion", "deploy health and rollback"],
+    "status": "PARTIAL"
   },
   {
     "id": "GAP-TASK-001",
     "severity": "high",
     "affected_files": ["hinata/tasks/store.py", "hinata/tasks/scheduler.py"],
-    "impact": "Lifecycle vocabulary and leases exist, but not every state has a production transition handler or crash-safe scheduler resume path.",
-    "proposed_repair": "Implement an explicit transition/event reducer, dependency wait records, task reconciliation UI, non-idempotent compensation registry, and restart integration tests.",
-    "tests": ["crash at every checkpoint", "two-instance claim", "unknown outcome", "lease expiry", "cancel propagation"],
-    "status": "OPEN"
+    "impact": "Durable task/run checkpoints, lease recovery, dependency waits, conservative unknown-outcome handling, and bounded background goals now exist. A complete event reducer, multi-instance scheduling guarantees, and owner-facing reconciliation for every state are not complete.",
+    "proposed_repair": "Close remaining state transitions and cross-process claim/reconciliation gaps; never replay uncertain non-idempotent effects without evidence and owner authorization.",
+    "tests": ["interrupted run recovery", "dependency wait", "unknown outcome", "lease expiry", "cancel propagation", "cross-process claim"],
+    "status": "PARTIAL"
   },
   {
     "id": "GAP-MODEL-001",
     "severity": "medium",
     "affected_files": ["hinata/core/providers.py", "hinata/core/llm_manager.py", "hinata/core/jarvis_models.py"],
-    "impact": "Routing is hardware-aware and role-aware but still relies on best-effort metadata and heuristic capability detection.",
-    "proposed_repair": "Persist model digests/capabilities and benchmark cold start, warm latency, throughput, memory, and power before recommending a role.",
+    "impact": "Role routing and persisted benchmark history now inform unpinned model selection, while explicit pins remain strict. Capability inference and quality evidence are still heuristic and do not fully measure cold/warm latency, throughput, memory, or power.",
+    "proposed_repair": "Add reproducible opt-in real-model measurements and persist model digests/capabilities; base recommendations on task-specific results without silently replacing pinned models.",
     "tests": ["real local model opt-in", "capability mismatch", "benchmark persistence", "strict pin fallback"],
-    "status": "OPEN"
+    "status": "PARTIAL"
   },
   {
     "id": "GAP-SECURITY-001",
@@ -200,10 +230,10 @@ This register is intentionally maintained as machine-readable JSON inside this M
     "id": "GAP-UX-001",
     "severity": "medium",
     "affected_files": ["hinata/interface/control_center.py", "hinata/interface/main_window.py"],
-    "impact": "The control center does not yet surface every persisted project, DAG, specialist report, benchmark, and approval evidence record.",
-    "proposed_repair": "Bind panels to TaskStore/project_records/agent_subtask_reports and label unavailable hardware/model data NOT_IMPLEMENTED or NOT_RUN.",
-    "tests": ["live update throttling", "approval exact parameters", "cancel/pause", "accessibility", "no false completion"],
-    "status": "OPEN"
+    "impact": "Runtime snapshots, signed checkpoints, durable goal-run status, cancellation, and plan approval are exposed through bounded UI/API surfaces, but the requested live task graph, full agent/tool budgets, security state, and complete project/scheduler evidence are not all integrated.",
+    "proposed_repair": "Bind remaining operational panels to durable task/project/agent/scheduler evidence and expose pause/cancel/approval state without presenting snapshots as a live event stream.",
+    "tests": ["approval exact parameters", "cancel/pause", "accessibility", "no false completion", "runtime snapshot provenance"],
+    "status": "PARTIAL"
   }
 ]
 ```

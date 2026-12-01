@@ -682,6 +682,8 @@ class TaskStore:
                 raise TaskStateError("Objective proof does not match task evidence")
             result = connection.execute("""UPDATE agent_tasks SET state='COMPLETED', verification_method='folder_postcondition',
                 objective_evidence=?, updated_at=datetime('now') WHERE id=? AND state='VERIFYING'""", (json.dumps(proof), task_id))
+            if result.rowcount == 1:
+                self._resolve_downstream_waits_in_tx(connection, task_id, upstream_succeeded=True)
             return result.rowcount == 1
 
     def attest(self, task_id: str, evidence: str, *, satisfied: bool, checks: list[dict[str, Any]]) -> bool:
@@ -704,6 +706,169 @@ class TaskStore:
             result = connection.execute("""UPDATE agent_tasks SET state=?, attestation=?, verification_json=?, verification_method='human', updated_at=datetime('now')
                 WHERE id=? AND state='VERIFYING'""", ("COMPLETED" if satisfied else "FAILED", evidence.strip(), json.dumps(checks), task_id))
             return result.rowcount == 1
+
+    def complete_verified_objective(
+        self,
+        task_id: str,
+        *,
+        method: str = "acceptance_engine",
+        evidence: dict[str, Any],
+    ) -> bool:
+        """Complete a VERIFYING task only when independent acceptance checks succeeded with zero contradictions."""
+        if not isinstance(evidence, dict) or not evidence.get("accepted"):
+            raise TaskStateError("Objective acceptance evidence is missing or not accepted")
+        with self.database.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            task = connection.execute(
+                "SELECT state, verification_json FROM agent_tasks WHERE id=?", (task_id,)
+            ).fetchone()
+            if not task or task["state"] != "VERIFYING":
+                return False
+            checks = json.loads(task["verification_json"] or "[]")
+            if any(c.get("status") == "contradicted" for c in checks):
+                raise TaskStateError("Contradicted postconditions cannot be marked verified")
+            res = connection.execute(
+                """UPDATE agent_tasks
+                   SET state='COMPLETED', verification_method=?, objective_evidence=?,
+                       version=version+1, updated_at=datetime('now')
+                   WHERE id=? AND state='VERIFYING'""",
+                (
+                    method.strip()[:64] or "acceptance_engine",
+                    json.dumps(redact_value(evidence), ensure_ascii=False)[:12000],
+                    task_id,
+                ),
+            )
+            if res.rowcount == 1:
+                self._resolve_downstream_waits_in_tx(connection, task_id, upstream_succeeded=True)
+            return res.rowcount == 1
+
+    def add_dependency_wait(
+        self,
+        task_id: str,
+        *,
+        depends_on_task_id: str,
+        depends_on_step_id: str = "",
+        condition_type: str = "task_succeeded",
+        details: dict[str, Any] | None = None,
+    ) -> str:
+        """Register an explicit cross-task dependency wait and transition task to WAITING_FOR_DEPENDENCY."""
+        if not task_id or not depends_on_task_id or task_id == depends_on_task_id:
+            raise TaskStateError("Dependency wait requires distinct task_id and depends_on_task_id")
+        wait_id = uuid.uuid4().hex[:16]
+        with self.database.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            target = conn.execute("SELECT state FROM agent_tasks WHERE id=?", (task_id,)).fetchone()
+            upstream = conn.execute("SELECT state FROM agent_tasks WHERE id=?", (depends_on_task_id,)).fetchone()
+            if target is None or upstream is None:
+                raise TaskStateError("Both dependent and upstream tasks must exist")
+            if str(target["state"]) not in {"READY", "WAITING_FOR_DEPENDENCY", "CREATED", "PLANNING"}:
+                raise TaskStateError(f"Task in state '{target['state']}' cannot enter WAITING_FOR_DEPENDENCY")
+            already_done = str(upstream["state"]) in {"SUCCEEDED", "COMPLETED"}
+            wait_state = "RESOLVED" if already_done else "WAITING"
+            conn.execute(
+                """INSERT INTO task_dependency_waits(
+                    wait_id, task_id, depends_on_task_id, depends_on_step_id,
+                    condition_type, state, resolved_at, details_json
+                ) VALUES(?, ?, ?, ?, ?, ?, CASE WHEN ?='RESOLVED' THEN datetime('now') ELSE '' END, ?)""",
+                (
+                    wait_id,
+                    task_id,
+                    depends_on_task_id,
+                    depends_on_step_id[:64],
+                    condition_type[:40],
+                    wait_state,
+                    wait_state,
+                    json.dumps(redact_value(details or {}), ensure_ascii=False)[:2000],
+                ),
+            )
+            if not already_done:
+                conn.execute(
+                    """UPDATE agent_tasks SET state='WAITING_FOR_DEPENDENCY', version=version+1,
+                       updated_at=datetime('now') WHERE id=?""",
+                    (task_id,),
+                )
+        return wait_id
+
+    @staticmethod
+    def _resolve_downstream_waits_in_tx(
+        conn: Any, upstream_task_id: str, *, upstream_succeeded: bool
+    ) -> list[str]:
+        waiting = conn.execute(
+            "SELECT wait_id, task_id FROM task_dependency_waits WHERE depends_on_task_id=? AND state='WAITING'",
+            (upstream_task_id,),
+        ).fetchall()
+        if not waiting:
+            return []
+        new_wait_state = "RESOLVED" if upstream_succeeded else "BLOCKED"
+        affected_tasks: set[str] = set()
+        for wrow in waiting:
+            conn.execute(
+                "UPDATE task_dependency_waits SET state=?, resolved_at=datetime('now') WHERE wait_id=?",
+                (new_wait_state, wrow["wait_id"]),
+            )
+            affected_tasks.add(str(wrow["task_id"]))
+
+        unblocked: list[str] = []
+        for tid in sorted(affected_tasks):
+            if not upstream_succeeded:
+                conn.execute(
+                    """UPDATE agent_tasks SET state='BLOCKED', paused_reason=?, version=version+1,
+                       updated_at=datetime('now') WHERE id=? AND state='WAITING_FOR_DEPENDENCY'""",
+                    (f"Upstream dependency {upstream_task_id} failed", tid),
+                )
+                continue
+            rem = conn.execute(
+                "SELECT 1 FROM task_dependency_waits WHERE task_id=? AND state='WAITING'",
+                (tid,),
+            ).fetchone()
+            if rem is None:
+                cur = conn.execute(
+                    """UPDATE agent_tasks SET state='READY', paused_reason='', version=version+1,
+                       updated_at=datetime('now') WHERE id=? AND state='WAITING_FOR_DEPENDENCY'""",
+                    (tid,),
+                )
+                if cur.rowcount == 1:
+                    unblocked.append(tid)
+        return unblocked
+
+    def resolve_dependency_waits(self, upstream_task_id: str) -> list[str]:
+        """Inspect upstream task state and unblock or block any waiting downstream tasks."""
+        with self.database.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            up = conn.execute("SELECT state FROM agent_tasks WHERE id=?", (upstream_task_id,)).fetchone()
+            if up is None:
+                return []
+            st = str(up["state"])
+            if st in {"SUCCEEDED", "COMPLETED"}:
+                return self._resolve_downstream_waits_in_tx(conn, upstream_task_id, upstream_succeeded=True)
+            if st in {"FAILED", "CANCELLED", "UNKNOWN_OUTCOME", "BLOCKED"}:
+                return self._resolve_downstream_waits_in_tx(conn, upstream_task_id, upstream_succeeded=False)
+            return []
+
+    def list_dependency_waits(self, task_id: str = "") -> list[dict[str, Any]]:
+        if task_id:
+            return self.database.fetch_all(
+                "SELECT * FROM task_dependency_waits WHERE task_id=? ORDER BY created_at ASC",
+                (task_id,),
+            )
+        return self.database.fetch_all(
+            "SELECT * FROM task_dependency_waits ORDER BY created_at DESC LIMIT 100"
+        )
+
+    def recover_on_startup(
+        self,
+        reconciler: Callable[[str, dict[str, Any]], tuple[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Sweep expired leases and reconcile stale RUNNING steps without replaying side effects."""
+        reclaimed = self.reclaim_expired_leases()
+        reconciled: list[dict[str, Any]] = []
+        for tid in reclaimed:
+            rep = self.reconcile_interrupted_task(tid, reconciler=reconciler)
+            reconciled.append(rep)
+        return {
+            "reclaimed_task_ids": reclaimed,
+            "reconciled_reports": reconciled,
+        }
 
     def get(self, task_id: str) -> dict[str, Any] | None:
         task = self.database.fetch_one("SELECT * FROM agent_tasks WHERE id=?", (task_id,))

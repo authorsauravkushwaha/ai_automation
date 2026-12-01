@@ -115,8 +115,52 @@ using an installed local LLM; it is **not** a foundation-model training project.
 42. **Application opening is not arbitrary command execution.** It is intentionally limited to discovered
     or configured installed applications to avoid model-generated shell commands.
 
+## Agent Runtime 2.0 follow-up (2026-11-30)
+
+This section supersedes the earlier partial assessments above where they conflict. The new
+bounded runtime path persists autonomous goal tasks, runs safe plans under a closed-loop
+execute/observe/review/replan budget, returns explicit clarification/approval/human-attestation
+gates, and does not automatically replay an uncertain side effect. Specialists now support
+persisted iterative action proposals and independent reviewer rejection/repair. Task startup
+recovery and schedule interruption parking, task dependency waits, reversible file compensation,
+watch-trigger polling, typed objective acceptance, signed HMAC audit checkpoints, and persisted
+model benchmark ranking are wired into the runtime.
+
+Autonomous goals can also run on cancellable background workers with durable lifecycle/status
+records, explicit resume/deny for persisted approval-gated plans, CLI controls, and session-token
+protected Web endpoints. Crash recovery marks in-flight runs interrupted and deliberately does not
+replay them. This is a single-process worker queue, not a distributed agent cluster.
+
+The Project Factory now offers bounded iterative repair, reproducible archives, CycloneDX SBOMs,
+Ed25519 release provenance (OpenSSL-backed), independent verification, and staging both locally
+and over pinned SSH. Remote staging verifies the uploaded archive digest, atomically switches
+a `current` symlink, and requires an explicit constrained HTTPS/localhost health endpoint. A failed
+probe conditionally restores the prior release pointer; an unconfirmed rollback is reported as such.
+The deployer does not execute application-supplied commands. Tool permissions remain centralized;
+`iterate_project`, `package_project`, and
+`deploy_project` are confirmation-gated. An explicit OpenAI-compatible chat provider is available
+behind encrypted credential storage, HTTPS, online mode, and exact host allowlisting. The CLI has
+autonomous goal, specialist, project, compensation, reconciliation, runtime, and watch commands;
+Web exposes goal/specialist/runtime/checkpoint APIs; Control Center shows operational snapshots.
+
+**Honest boundaries:** local Ollama remains the default, while compatible remote inference is an
+explicit opt-in rather than a silent fallback; typed clarification is heuristic; only selected
+deterministic postconditions can be automatically accepted; unknown outcomes are parked until a
+human reconciles them because blind retries can duplicate effects; compensation covers a small
+set of reversible local effects and is drift-checked; audit checkpoints still use HMAC; release
+signing requires system OpenSSL; background watch automation is opt-in and uses bounded polling,
+not OS-native event subscriptions; benchmark scores are performance/format signals, not quality
+guarantees. Windows hardware, real providers, OS isolation, and production supply-chain assurance
+remain separate validation work.
+
+New end-to-end regression coverage lives in `tests/test_agent_runtime_v2.py` and covers a
+persisted closed-loop goal, specialist reviewer repair, compensation/drift protection, dependency
+waits, bounded watches, benchmark routing, signed checkpoints, and project iteration/release/deploy.
+
 ## Verification
 
-`python3 scripts/run_tests.py`: **250 passed, 13 skipped** at the time this register was written.
+The test totals above are historical. The current repository suite is `python3 scripts/run_tests.py`;
+its latest result is reported with the current implementation summary rather than retroactively
+rewriting prior audit snapshots.
 The skipped tests require optional dependencies or native Windows tools. No performance claim,
 foundational-model training claim, Windows validation, or independent security audit is implied.
