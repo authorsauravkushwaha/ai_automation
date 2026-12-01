@@ -147,15 +147,39 @@ dotted-octal        safe_public=False  loopback=False
 Cloud-metadata (169.254.169.254) and non-decimal IP spellings are refused —
 the classic SSRF/rebinding vectors.
 
-**Pinned by:** `tests/test_offline_linux.py` (socket guard, bounded rings),
-`tests/test_coding_rag_and_security.py` (pinned connect, no proxy),
-`tests/test_web_automation_parsing.py` (DNS pinning),
+**OS-level boundary, proven live (this pass):** a *native* (non-Python) bash
+child supervised by `IsolatedSandboxRunner` — so the Python socket guard cannot
+explain the result — gets its TCP connects refused by the kernel:
+```
+backend:  linux_user_net_namespace+rlimit+socket_guard
+scope:    OS namespace
+stdout:   bash: connect: Network is unreachable
+          bash: line 1: /dev/tcp/1.1.1.1/53: Network is unreachable
+          BLOCKED
+```
+Public (1.1.1.1:53) and loopback (127.0.0.1:9) are both kernel-unroutable in
+the fresh namespace; the same test also proves the honest fallback reporting on
+hosts without `unshare`.
+
+**Pinned by:** `tests/test_os_network_boundary.py` (new: 5 tests — native
+bash public/loopback refusal, `verify_network_blocked` hard-unroutable,
+backend reporting, fallback honesty), `tests/test_offline_linux.py` (socket
+guard, bounded rings), `tests/test_coding_rag_and_security.py` (pinned connect,
+no proxy), `tests/test_web_automation_parsing.py` (DNS pinning),
 `tests/test_hands_free_and_browser.py` + opt-in `tests/test_real_guarded_browser.py`
 (same-origin `guarded_page`), `tests/test_code_inspection.py` (sandboxed
 `run_tests`, traversal bounds).
 
-**Boundary:** page-level containment, not an OS firewall for native Chromium;
-the isolation backend is reported by its actual name, never overclaimed.
+**Windows acceptance (one command, NOT_RUN here):**
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_isolation_acceptance.ps1`
+— job object + Windows Sandbox + scoped firewall probes with versioned JSON
+evidence; its contract (schema, targets, cleanup, no installs) is pinned by
+`tests/test_acceptance_scripts.py`.
+
+**Boundary:** namespace isolation covers HINATA-supervised processes; non
+supervised processes (the app itself, separately installed Ollama) are not
+OS-isolated by design; page-level browser containment is separate from OS
+firewalling; hosts without `unshare` fall back to the Python guard and say so.
 
 ## G — Project factory release pipeline
 
@@ -180,11 +204,11 @@ not guaranteed.
 
 ## Not runnable on this machine (NOT_RUN, stated not implied)
 
-| Item | Why | Where it is validated |
+| Item | Why | Where it is validated (one command each) |
 |---|---|---|
-| Windows UI Automation / desktop control | requires Windows + a logged-in desktop | target-hardware acceptance (GAP-HARDWARE-001) |
-| Microphone / speaker I/O | requires physical audio hardware | target-hardware acceptance |
-| Real local-model quality (E2E A/D with a live Ollama model) | requires a preloaded local model | `scripts/evaluate_ultron_local.py` opt-in harness; `docs/ULTRON_PLATFORM_VALIDATION.md` |
+| Windows network isolation (job object / Sandbox / firewall) | requires a Windows machine | `powershell -File scripts\windows_isolation_acceptance.ps1` → `evidence\windows_isolation_acceptance_*.json` (GAP-SECURITY-001) |
+| Windows UI Automation / desktop control + physical audio | requires Windows + a logged-in desktop + audio hardware | `powershell -File scripts\hardware_acceptance.ps1` (+ `owner_results.json` for the two manual scenarios) → `evidence\hardware_acceptance_*.json` (GAP-HARDWARE-001) |
+| Real local-model quality (E2E A/D with a live Ollama model) | requires a preloaded local model | `python scripts\evaluate_ultron_local.py --model <installed> --min-ultra-accuracy 0.75 --max-regressions 0` → exit 0/1/2 + `hinata.ultron-local-acceptance/v1` JSON; `docs/ULTRON_PLATFORM_VALIDATION.md` |
 | Physical-hardware low-memory profile (U012) | requires the target device | Scenario F in the platform-validation doc |
 
 Passing the portable 894-test suite is presented as evidence for the portable

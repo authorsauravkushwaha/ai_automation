@@ -105,12 +105,51 @@ attempted external connections.
 
 On Linux, automated tests create real user/network namespaces, verify isolated
 loopback and blocked remote routes, and demonstrate that a host loopback server
-is unreachable. A multi-process workflow tests chat, semantic retrieval, memory,
-and file creation with a **fake** loopback Ollama protocol server. It is not a
-real LLM, embedding-quality, microphone, speech generation or full offline
-acceptance test. Windows XML generation is unit-tested only. Real installed
+is unreachable — including a **native (non-Python) bash child** whose public
+and loopback TCP connects the kernel refuses (see
+`tests/test_os_network_boundary.py`). A multi-process workflow tests chat,
+semantic retrieval, memory, and file creation with a **fake** loopback Ollama
+protocol server. It is not a real LLM, embedding-quality, microphone, speech
+generation or full offline acceptance test. Windows script contracts are
+unit-tested only (schema, probe targets, cleanup, no installs). Real installed
 models, voice devices, Windows Sandbox, and a disconnected target laptop still
-require hands-on validation.
+require hands-on validation on the target machine.
+
+## Target-machine acceptance (one command each)
+
+These opt-in scripts never install anything and write versioned JSON evidence
+into `<DataDir>\evidence\`. Their contracts are pinned by
+`tests/test_acceptance_scripts.py`.
+
+**Network isolation (Windows):**
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_isolation_acceptance.ps1
+# exit 0 = PASS, 2 = PARTIAL, 1 = FAIL; evidence in evidence\windows_isolation_acceptance_*.json
+```
+Probes: (1) `IsolatedSandboxRunner` supervising a native PowerShell egress
+probe (public + loopback), (2) Windows Sandbox with a generated `.wsb`
+(networking disabled) running a probe child, (3) a temporary scoped outbound
+firewall block rule whose removal is verified in cleanup. Pass `-SkipFirewall`
+or `-SkipSandbox` to skip a backend that is unavailable.
+
+**Hardware / desktop (Windows):**
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\hardware_acceptance.ps1
+# then complete owner_results.json for the two manual scenarios and rerun:
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\hardware_acceptance.ps1 -OwnerResults .\owner_results.json
+```
+Automated: device/display/UIA inventory, UIA window grounding with
+stale-reference invalidation, and a working-set/CPU resource budget across a
+scripted UI session. Manual (owner): voice barge-in latency and
+low-confidence clarification.
+
+**Real model quality (any host with Ollama + a preloaded model):**
+```bash
+python scripts/evaluate_ultron_local.py --model <INSTALLED_MODEL> \
+  --min-ultra-accuracy 0.75 --max-regressions 0 \
+  --output evidence/ultron-acceptance.json
+# exit 0 = PASS, 1 = FAIL, 2 = NOT_COMPLETE; schema hinata.ultron-local-acceptance/v1
+```
 
 ## Opt-in real-model acceptance test (Linux)
 

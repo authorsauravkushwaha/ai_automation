@@ -2,6 +2,16 @@
 
 Example: python scripts/evaluate_ultron_local.py --model YOUR_INSTALLED_MODEL
 Use --list-cases to inspect the corpus without any model/network request.
+
+Acceptance contract (one command on a machine with the model preloaded):
+  python scripts/evaluate_ultron_local.py --model YOUR_INSTALLED_MODEL \
+      --min-ultra-accuracy 0.75 --max-regressions 0 --output evidence/ultron-acceptance.json
+  exit 0 = PASS (complete run, gates satisfied), 1 = FAIL (gate violated),
+  2 = NOT_COMPLETE (run interrupted before every case/mode finished).
+The report carries schema "hinata.ultron-local-acceptance/v1", the corpus
+version + SHA-256, the model name + Ollama digest, per-case traces with model
+identity, and the verdict. This is an exact-answer rubric on a versioned
+corpus — it measures the selected model on this corpus, not general quality.
 """
 from __future__ import annotations
 
@@ -63,6 +73,17 @@ def quality_failures(summary: dict[str, Any], *, min_accuracy: float = 0.0,
     return failures
 
 
+def acceptance_verdict(failures: list[str], *, complete: bool) -> str:
+    """Map quality failures + run completeness to the acceptance verdict.
+
+    FAIL wins over NOT_COMPLETE: an interrupted run that already violated a
+    gate is reported as FAIL, never as a neutral NOT_COMPLETE.
+    """
+    if failures:
+        return "FAIL"
+    return "PASS" if complete else "NOT_COMPLETE"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", help="Exact already-installed chat model name")
@@ -87,7 +108,11 @@ def main() -> int:
                           auto_start=False, auto_pull=False, temperature=0, max_tokens=512)
     config.validate()
     llm = LLMManager(config)
-    installed = llm.list_models()
+    try:
+        installed = llm.list_models()
+    except Exception as exc:
+        parser.error(f"Cannot reach local Ollama at {args.host}: {exc}. "
+                     "Start Ollama with the model preloaded, then rerun.")
     expected = args.model if ":" in args.model else args.model + ":latest"
     if not any(item.get("name") in {args.model, expected} for item in installed):
         parser.error("Requested model is not installed; prepare it separately and rerun")
@@ -136,15 +161,39 @@ def main() -> int:
                 temporary = args.output.with_suffix(args.output.suffix + ".tmp")
                 temporary.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
                 temporary.replace(args.output)
+    # ------------------------------------------------------------- acceptance
+    # Formal acceptance verdict (one-command contract):
+    #   PASS         - complete run, all quality gates satisfied
+    #   FAIL         - any quality gate violated
+    #   NOT_COMPLETE - run interrupted before every case/mode finished
+    summary = summarize(results)
+    failures = quality_failures(summary, min_accuracy=args.min_ultra_accuracy,
+                                max_regressions=args.max_regressions)
+    complete = len(results) == args.repeat * len(corpus["cases"]) * 2
+    verdict = "FAIL" if failures else ("PASS" if complete else "NOT_COMPLETE")
+    report.update(
+        schema="hinata.ultron-local-acceptance/v1",
+        model=args.model,
+        model_digest=next((m.get("digest") for m in installed
+                           if m.get("name") in {args.model, expected}), None),
+        verdict=verdict,
+        complete=complete,
+        quality_failures=failures,
+        summary=summary,
+        results=results,
+    )
+    temporary = args.output.with_suffix(args.output.suffix + ".tmp")
+    temporary.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(args.output)
     for mode in ("off", "ultra"):
         subset = [row for row in results if row["mode"] == mode]
-        print(f"{mode}: {sum(row['passed'] for row in subset)}/{len(subset)} exact matches; median {statistics.median(row['seconds'] for row in subset):.2f}s")
-    print(f"Evidence: {args.output}")
-    failures = quality_failures(summarize(results), min_accuracy=args.min_ultra_accuracy,
-                                max_regressions=args.max_regressions)
+        if subset:
+            print(f"{mode}: {sum(row['passed'] for row in subset)}/{len(subset)} exact matches; median {statistics.median(row['seconds'] for row in subset):.2f}s")
     for failure in failures:
         print("QUALITY FAILURE: " + failure)
-    return 1 if failures else 0
+    print(f"VERDICT: {verdict}")
+    print(f"EVIDENCE: {args.output}")
+    return {"PASS": 0, "FAIL": 1}.get(verdict, 2)
 
 
 if __name__ == "__main__":

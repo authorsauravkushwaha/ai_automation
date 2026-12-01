@@ -243,20 +243,20 @@ they do not claim production-scale autonomy or hardware validation.
   {
     "id": "GAP-SECURITY-001",
     "severity": "critical",
-    "affected_files": ["hinata/security/offline_guard.py", "hinata/automation/workspace.py", "docs/OFFLINE_ISOLATION.md"],
-    "impact": "The process socket guard and sandbox helpers do not prove an operating-system-wide network boundary for every native child process.",
-    "proposed_repair": "Run Windows Firewall/Sandbox isolation acceptance tests, record native child-process evidence, and keep the UI wording scoped to the backend actually active.",
-    "tests": ["native child egress", "Windows Sandbox", "Firewall profile", "escape/kill tree", "resource quotas"],
-    "status": "OPEN"
+    "affected_files": ["hinata/security/offline_guard.py", "hinata/automation/workspace.py", "tests/test_os_network_boundary.py", "scripts/windows_isolation_acceptance.ps1", "docs/OFFLINE_ISOLATION.md"],
+    "impact": "Linux half now proven: every IsolatedSandboxRunner command runs in a fresh user+network namespace, and tests/test_os_network_boundary.py demonstrates it with a NATIVE (non-Python) bash child whose public AND loopback TCP connects the kernel refuses (ENETUNREACH) — the app-level guard cannot explain that evidence. Fallback hosts report 'Python guard; native egress not guaranteed' instead of implying isolation. Windows half is one-command scripted (scripts/windows_isolation_acceptance.ps1: job object + Windows Sandbox + scoped firewall, versioned JSON evidence, rule cleanup in finally) but is NOT_RUN on this Linux box.",
+    "proposed_repair": "Run scripts/windows_isolation_acceptance.ps1 on the target Windows machine and record the evidence JSON; keep UI wording scoped to the backend actually active.",
+    "tests": ["native child egress (proven on Linux)", "Windows Sandbox (scripted, NOT_RUN here)", "Firewall profile (scripted, NOT_RUN here)", "escape/kill tree", "resource quotas"],
+    "status": "PARTIAL"
   },
   {
     "id": "GAP-HARDWARE-001",
     "severity": "high",
-    "affected_files": ["hinata/speech/", "hinata/interface/", "hinata/automation/windows_control.py"],
-    "impact": "Physical microphone, speaker, display, and Windows desktop behavior are not validated by portable tests.",
-    "proposed_repair": "Run opt-in target Windows acceptance scenarios and retain measurements/logs without replacing mock tests with claims.",
-    "tests": ["voice barge-in", "low confidence clarification", "stale screenshot target", "window grounding", "resource budget"],
-    "status": "OPEN"
+    "affected_files": ["hinata/speech/", "hinata/interface/", "hinata/automation/windows_control.py", "scripts/hardware_acceptance.ps1"],
+    "impact": "Physical microphone, speaker, display, and Windows desktop behavior are not validated by portable tests. The acceptance path is now one-command scripted (scripts/hardware_acceptance.ps1: automated inventory + UIA window grounding with stale-reference invalidation + resource budget; owner-participation voice barge-in and low-confidence clarification merge in from owner_results.json; versioned JSON evidence). GUI behavior is validated headless on Linux (52+ Qt tests). The Windows/physical scenarios are NOT_RUN on this Linux box.",
+    "proposed_repair": "Run scripts/hardware_acceptance.ps1 on the target Windows machine, complete owner_results.json for the two manual scenarios, and rerun with -OwnerResults.",
+    "tests": ["voice barge-in (manual, scripted)", "low confidence clarification (manual, scripted)", "stale screenshot target (automated)", "window grounding (automated)", "resource budget (automated)"],
+    "status": "PARTIAL"
   },
   {
     "id": "GAP-UX-001",

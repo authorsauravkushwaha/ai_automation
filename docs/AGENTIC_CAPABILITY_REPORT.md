@@ -6,9 +6,12 @@ code and tests; where a capability is bounded or unvalidated on this machine,
 that is stated instead of implied. A class name, UI button, configuration flag
 or documentation sentence is not treated as evidence.
 
-**Validation environment:** Linux, Python 3.11.2, 894-test portable suite
-(0 failures, 18 skipped with Qt headless / 73 without), ruff/mypy clean. Real-model, Windows-target and physical-hardware
-acceptance are **NOT_RUN** in this environment and are flagged per row.
+**Validation environment:** Linux, Python 3.11.2, 909-test portable suite
+(0 failures, 18 skipped with Qt headless / 73 without), ruff/mypy clean.
+Real-model, Windows-target and physical-hardware acceptance are
+**NOT_RUN** in this environment and are flagged per row; each is closable
+with a single documented command on the target machine
+(see `docs/OFFLINE_ISOLATION.md`, "Target-machine acceptance").
 
 ## Capability inventory
 
@@ -56,11 +59,17 @@ acceptance are **NOT_RUN** in this environment and are flagged per row.
 - Multi-model independent intelligence: roles may resolve to the same local
   model; per-pass model identity is recorded and correlated-role warnings are
   surfaced, and diversity is not promised.
-- OS-level isolation: the Python socket guard and per-process sandbox backends
-  are reported by their actual name; nothing claims an OS firewall.
+- OS-level isolation: on Linux, every HINATA-supervised child process runs in a
+  fresh user + network namespace, proven with a native (non-Python) child whose
+  public and loopback connects the kernel refuses (`tests/test_os_network_boundary.py`).
+  Non-supervised processes (the app itself, separately installed Ollama) are NOT
+  OS-isolated by design, and hosts without `unshare` fall back to the Python
+  socket guard with honest reporting. Windows OS-level acceptance is one-command
+  scripted but NOT_RUN here. Nothing claims an OS-wide firewall.
 - Hardware validation: microphone, speaker, display, Windows UI Automation and
-  real-model quality remain target-machine acceptance items (GAP-HARDWARE-001,
-  GAP-SECURITY-001) and are NOT_RUN here.
+  real-model quality are one-command target-machine acceptance items
+  (`scripts/hardware_acceptance.ps1`, `scripts/windows_isolation_acceptance.ps1`,
+  `scripts/evaluate_ultron_local.py`) and are NOT_RUN here.
 
 ## Classification (evidence-based)
 

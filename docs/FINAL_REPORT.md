@@ -29,13 +29,17 @@ Full per-row register with code + test citations: `docs/U001_U100_STATUS.md`.
 
 | Status | Count |
 |---|---:|
-| FIXED_AND_VERIFIED | 88 |
+| FIXED_AND_VERIFIED | 89 |
 | PARTIALLY_FIXED | 6 |
 | FIXED_NOT_FULLY_VALIDATED | 1 |
-| INTENTIONAL_LIMITATION | 5 |
+| INTENTIONAL_LIMITATION | 4 |
 | NOT_REPRODUCED_ON_MAIN | 0 |
 | OPEN | 0 |
 | **Total** | **100** |
+
+(U070 moved to FIXED_AND_VERIFIED this pass: the OS network-namespace
+boundary for supervised child processes is now empirically demonstrated with a
+native child — see item 5.)
 
 The 36 reproduction-class probes were re-run: 27 absent, 8 hit a deliberate
 rejection, 1 stale predicate (U013) re-verified directly — with `max_tool_calls:
@@ -76,11 +80,12 @@ Capability inventory with per-row evidence:
 | GAP-TASK-001 | PARTIAL | durable checkpoints + lease recovery + unknown-outcome handling; multi-instance guarantees incomplete |
 | GAP-MODEL-001 | PARTIAL | role routing + persisted benchmarks; real-model measurements opt-in |
 | GAP-UX-001 | PARTIAL | approval queue + scheduler + budgets bound into Control Center; no live event stream |
-| GAP-SECURITY-001 | **OPEN** | process socket guard does not prove an OS-wide network boundary for every native child (needs Windows Firewall/Sandbox acceptance) |
-| GAP-HARDWARE-001 | **OPEN** | physical mic/speaker/display + Windows desktop not validated by portable tests |
+| GAP-SECURITY-001 | PARTIAL | **Linux half proven** (native bash child's public+loopback connects kernel-refused inside the OS namespace, `test_os_network_boundary.py`); Windows half one-command scripted (`windows_isolation_acceptance.ps1`, contract pinned) — NOT_RUN here |
+| GAP-HARDWARE-001 | PARTIAL | acceptance one-command scripted (`hardware_acceptance.ps1`: 3 automated + 2 owner scenarios, versioned JSON evidence, contract pinned); GUI validated headless on Linux — physical/Windows NOT_RUN here |
 
-The two OPEN gaps are precisely the target-hardware/real-model items that cannot
-be completed on this Linux box; they are labeled OPEN, not closed-implied.
+No gap remains OPEN. The two that were OPEN are now PARTIAL: the remaining
+work for each is a single documented command on a Windows machine (plus the
+owner's two manual voice scenarios), not unresolved design.
 
 ## 6. Architecture diagram
 
@@ -107,12 +112,13 @@ and live real-model runs.
 
 ## 8. Test quality gate (counts)
 
-- Full portable suite, run this pass: **894 tests, 0 failures, 18 skipped**
-  (Qt headless via the repo's `qt-shim`). Without Qt: **894 tests, 73 skipped**.
-- 27 new regression tests added this effort: 15 in
+- Full portable suite, run this pass: **909 tests, 0 failures, 18 skipped**
+  (Qt headless via the repo's `qt-shim`). Without Qt: **909 tests, 73 skipped**.
+- 42 new regression tests added this effort: 15 in
   `test_runtime_v2_regressions.py`, 11 in
   `test_scheduler_renew_retention_shutdown.py`, 1 control-center binding test in
-  `test_gui.py`.
+  `test_gui.py`, 5 in `test_os_network_boundary.py` (OS namespace proven with a
+  native child), 10 in `test_acceptance_scripts.py` (acceptance-path contracts).
 - Opt-in real-model harness present: `scripts/evaluate_ultron_local.py` with
   versioned corpora (`evals/`); a real Qwen 0.5B run is documented with honest
   results (no improvement claimed).
@@ -153,9 +159,13 @@ autonomous agent.
 - No multi-model independent intelligence; roles may resolve to the same local
   model (identity recorded, correlated-role warnings surfaced, diversity not
   promised).
-- No OS-level isolation; the Python socket guard and per-process sandbox
-  backends are reported by their actual name.
-- No hardware/real-model validation claims; those are NOT_RUN here.
+- No OS-wide firewall. On Linux, HINATA-supervised children run in a fresh OS
+  network namespace (proven with a native child); non-supervised processes
+  (the app itself, separately installed Ollama) are not OS-isolated by design,
+  and hosts without `unshare` fall back to the Python socket guard with honest
+  reporting. Windows OS-level acceptance is scripted but NOT_RUN here.
+- No hardware/real-model validation claims; those are one-command acceptance
+  items NOT_RUN here.
 - No "human-level reasoning"; confidence is a deterministic heuristic, not a
   calibrated probability.
 - Mocked tool results are never presented as real-model intelligence; tool
@@ -168,22 +178,30 @@ autonomous agent.
   no external audit witness; encryption opt-in by design).
 - **1 FIXED_NOT_FULLY_VALIDATED:** U012 (hardware-aware thinking defaults
   implemented; real low-memory hardware benchmark NOT_RUN).
-- **5 INTENTIONAL_LIMITATION:** U018, U034, U070, U074, U099 — documented design
-  boundaries, not defects.
-- **2 OPEN gaps:** GAP-SECURITY-001, GAP-HARDWARE-001 — both require
-  target-hardware / Windows acceptance.
+- **4 INTENTIONAL_LIMITATION:** U018, U034, U074, U099 — documented design
+  boundaries, not defects. (U070 was reclassified FIXED_AND_VERIFIED this pass:
+  the OS network-namespace boundary for supervised children is now proven.)
+- **No OPEN gaps.** GAP-SECURITY-001 and GAP-HARDWARE-001 are now PARTIAL: the
+  remaining work for each is a single documented command on a Windows machine
+  (plus the owner's two manual voice scenarios), not unresolved design.
 
 ## 13. Recommended next steps (prioritized)
 
-1. **Windows target acceptance** (closes GAP-HARDWARE-001, GAP-SECURITY-001):
-   run the opt-in UI-Automation, audio, and Firewall/Sandbox scenarios on a real
-   Windows 11 machine and record evidence.
-2. **Real-model quality benchmark** on the owner's hardware (advances
-   GAP-MODEL-001): run `scripts/evaluate_ultron_local.py` with a preloaded model
-   and compare modes on the versioned corpus.
-3. **Multi-instance scheduling guarantees** (advances GAP-TASK-001): close
+1. **Windows network-isolation acceptance** (closes the Windows half of
+   GAP-SECURITY-001): on a real Windows machine run
+   `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_isolation_acceptance.ps1`
+   and record the `evidence\windows_isolation_acceptance_*.json` (exit 0 = PASS).
+2. **Windows hardware/desktop acceptance** (closes GAP-HARDWARE-001):
+   `powershell -File scripts\hardware_acceptance.ps1`, then complete
+   `owner_results.json` for the two manual voice scenarios and rerun with
+   `-OwnerResults`.
+3. **Real-model quality benchmark** (advances GAP-MODEL-001): on the owner's
+   machine with a preloaded model run
+   `python scripts/evaluate_ultron_local.py --model <installed> --min-ultra-accuracy 0.75 --max-regressions 0`
+   (exit 0/1/2; `hinata.ultron-local-acceptance/v1` JSON).
+4. **Multi-instance scheduling guarantees** (advances GAP-TASK-001): close
    cross-process claim/reconciliation gaps.
-4. **Broaden project-factory language coverage + restartable project memory**
+5. **Broaden project-factory language coverage + restartable project memory**
    (advances GAP-PROJECT-001).
-5. **Live event streaming** for the Control Center if a live (not snapshot)
-   surface is desired (advances GAP-UX-001) — currently out of scope by design.
+6. **Live event streaming** for the Control Center if a live (not snapshot)
+   surface is desired (advances GAP-UX-001) — out of scope by design.
