@@ -4,12 +4,12 @@ These are cooperative process limits, not OS memory or thread isolation.
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 from functools import wraps
-import threading
 from typing import Any
 
 from hinata.core.errors import BudgetTracker, ClassifiedError, ErrorCategory

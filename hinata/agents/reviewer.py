@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ast
 import hashlib
-from html.parser import HTMLParser
 import io
 import json
 import os
@@ -11,11 +10,12 @@ import re
 import shutil
 import subprocess
 import tomllib
-from xml.etree import ElementTree as ET
 import zipfile
 from dataclasses import asdict, dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from hinata.automation.app_control import AutomationError
 from hinata.automation.file_manager import FileManager
@@ -760,6 +760,13 @@ class ObjectiveAcceptanceEngine:
         steps: tuple[ActionRequest, ...],
         evaluations: list[CriterionEvaluation],
     ) -> dict[str, Any]:
+        if self.llm is None:
+            return {
+                "performed": False,
+                "verdict": "needs_human_review",
+                "note": "No LLM configured for independent critique; deterministic checks remain authoritative",
+                "correlated_model_warning": True,
+            }
         correlated = True
         router = getattr(self.llm, "router", None)
         if router is not None and hasattr(router, "roles_correlated"):

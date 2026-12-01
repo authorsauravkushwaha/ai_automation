@@ -388,7 +388,7 @@ class TraceRecorder:
         tip_hash = str(tip_row["event_hash"]) if tip_row else "GENESIS"
         event_count = int(integrity.get("checked_events") or 0)
         checkpoint_id = uuid.uuid4().hex[:16]
-        canonical = f"v1|{checkpoint_id}|{tip_seq}|{tip_hash}|{event_count}".encode("utf-8")
+        canonical = f"v1|{checkpoint_id}|{tip_seq}|{tip_hash}|{event_count}".encode()
         sig = hmac.new(bytes(signing_key), canonical, hashlib.sha256).hexdigest()
         scheme = "hmac-sha256-v1"
         self.database.execute(
@@ -415,7 +415,7 @@ class TraceRecorder:
             return {"valid": False, "reason": "Checkpoint not found"}
         canonical = (
             f"v1|{row['checkpoint_id']}|{int(row['tip_sequence'])}|{row['tip_hash']}|{int(row['event_count'])}"
-        ).encode("utf-8")
+        ).encode()
         expected_sig = hmac.new(bytes(signing_key), canonical, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(str(row["signature"]), expected_sig):
             return {"valid": False, "reason": "Checkpoint HMAC signature mismatch"}

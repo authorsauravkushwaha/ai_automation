@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import importlib
 import importlib.util
@@ -16,7 +17,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import contextlib
 import time
 from pathlib import Path
 from typing import Any
@@ -102,6 +102,10 @@ def build_parser() -> argparse.ArgumentParser:
     compensate = commands.add_parser("compensate", help="Run drift-checked compensation for a task")
     compensate.add_argument("task_id")
     commands.add_parser("reconcile", help="Reconcile interrupted tasks and park interrupted schedules without replay")
+    maintenance = commands.add_parser("maintenance", help="Inspect or apply owner-configurable data retention")
+    maintenance.add_argument("--purge", action="store_true", help="Purge operational records older than the retention window")
+    maintenance.add_argument("--days", type=int, default=None, metavar="1..3650", help="One-shot retention window (overrides agentic.retention_days)")
+    maintenance.add_argument("--status", action="store_true", help="Show the configured retention policy")
     commands.add_parser("runtime", help="Show runtime DAG, benchmark, audit, budget, and release visibility")
     watch = commands.add_parser("watch", help="Manage bounded local filesystem watch triggers")
     watch.add_argument("operation", choices=["list", "add", "poll", "disable"])
@@ -228,7 +232,10 @@ def build_parser() -> argparse.ArgumentParser:
     sc_op.add_argument("--tick", action="store_true", help="Execute one bounded scheduler tick now")
     sc_op.add_argument("--watch", action="store_true", help="Run due jobs continuously in this foreground process; Ctrl+C to stop")
     sc_op.add_argument("--disable", metavar="JOB_ID", help="Disable a scheduled job")
+    sc_op.add_argument("--renew", metavar="JOB_ID", help="Re-arm an eligible parked/expired job with a fresh bounded lifetime (refuses unknown outcomes)")
     sc_op.add_argument("--reconcile-unknown", metavar="JOB_ID", help="Record an owner determination for the latest unknown-outcome attempt (never replays it)")
+    schedule.add_argument("--at-epoch", type=float, default=None, help="First-run epoch seconds for --renew (default: now)")
+    schedule.add_argument("--expires-epoch", type=float, default=None, help="New expiry epoch seconds for --renew (default: first run + 30 days)")
     schedule.add_argument("--outcome", choices=["completed", "not_applied"], help="Owner's reconciled outcome")
     schedule.add_argument("--evidence", default="", help="Evidence supporting reconciliation; 20..1000 characters")
     schedule.add_argument("--autonomy", choices=["SUGGEST_ONLY", "LOW_RISK_AUTONOMY", "OFFLINE_AUTONOMY"], default="SUGGEST_ONLY", help="Saved policy for --add; never grants confirmation or PIN")
@@ -378,6 +385,26 @@ def main(argv: list[str] | None = None) -> int:
         assistant = HinataAssistant(
             config, llm_enabled=False if args.no_llm else None, ultron_enabled=args.ultron,
         )
+        # Owner-configurable retention (agentic.retention_days > 0): operational
+        # history older than the window is purged at startup. The audit chain,
+        # safety ledgers, conversations and audit-significant schedule attempts
+        # are never touched. See hinata/core/retention.py.
+        # (getattr: some CLI test fixtures pass partial config namespaces.)
+        retention_days = int(getattr(getattr(config, "agentic", None), "retention_days", 0) or 0)
+        if retention_days > 0:
+            from hinata.core.retention import purge_expired_records
+
+            try:
+                purged = purge_expired_records(assistant.database, retention_days)
+                total = sum(purged.values())
+                if total:
+                    print(
+                        f"Retention: removed {total} operational record(s) older than "
+                        f"{retention_days} day(s). {purged}",
+                        file=sys.stderr,
+                    )
+            except (OSError, sqlite3.Error) as exc:
+                print(f"Retention purge skipped safely: {exc}", file=sys.stderr)
         if args.command == "setup-owner":
             name = args.name.strip()
             if not name:
@@ -540,6 +567,34 @@ def main(argv: list[str] | None = None) -> int:
                 "schedule_attempts": assistant.orchestrator.task_scheduler.recover_interrupted_attempts(),
             }
             print(json.dumps(report, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "maintenance":
+            from hinata.core.retention import purge_expired_records
+
+            configured = assistant.config.agentic.retention_days
+            if args.status:
+                print(json.dumps({
+                    "retention_days": configured,
+                    "enabled": configured > 0,
+                    "purgeable_tables": ["agent_events", "reasoning_reflections",
+                                         "schedule_attempts (except audit-significant statuses)"],
+                    "never_purged": ["agent_trace_events (audit chain)", "agent_runs",
+                                     "tool_idempotency", "agent_subtask_reports",
+                                     "coding_workspaces/coding_patches", "scheduled_tasks",
+                                     "conversations", "preferences", "memory_records"],
+                }, indent=2))
+                return 0
+            if not args.purge:
+                print("Nothing to do. Use --status, --purge, or --purge --days N.", file=sys.stderr)
+                return 2
+            days = configured if args.days is None else args.days
+            if days is None or not 1 <= days <= 3650:
+                print("Retention is disabled (agentic.retention_days = 0); pass --days 1..3650 for a one-shot purge.",
+                      file=sys.stderr)
+                return 2
+            summary = purge_expired_records(assistant.database, days)
+            print(json.dumps({"retention_days": days, "removed": summary,
+                              "total_removed": sum(summary.values())}, indent=2))
             return 0
         if args.command == "runtime":
             print(json.dumps(assistant.runtime_observability_snapshot(), indent=2, ensure_ascii=False, default=str))
@@ -795,6 +850,18 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 print(json.dumps({"schedule_id": sched_id, "title": args.add}, indent=2, ensure_ascii=False))
                 return 0
+            if args.renew:
+                try:
+                    result = assistant.scheduler.renew(
+                        args.renew,
+                        next_run_epoch=args.at_epoch,
+                        expires_epoch=args.expires_epoch,
+                    )
+                except ValueError as exc:
+                    print(f"Renewal refused: {exc}", file=sys.stderr)
+                    return 2
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+                return 0
             if args.reconcile_unknown:
                 if not args.outcome:
                     print("--outcome completed|not_applied is required with --reconcile-unknown.", file=sys.stderr)
@@ -897,11 +964,11 @@ def main(argv: list[str] | None = None) -> int:
                     return 1
                 print("Unapproved task cancelled. No steps were run.")
                 return 0
-            result = assistant.tasks.get(args.id) if args.id else assistant.tasks.recent()
-            if result is None:
+            task_view = assistant.tasks.get(args.id) if args.id else assistant.tasks.recent()
+            if task_view is None:
                 print("Task not found.", file=sys.stderr)
                 return 1
-            print(json.dumps(result, indent=2, ensure_ascii=False))
+            print(json.dumps(task_view, indent=2, ensure_ascii=False))
             return 0
         if args.command == "memory":
             return memory_command(assistant, args)
@@ -939,18 +1006,24 @@ def _configuration_write_lock(config_path: Path, timeout_seconds: float = 5.0):
         if os.name == "nt":
             import msvcrt
             lock_module = msvcrt
+            # typeshed gates msvcrt members on win32; resolve defensively so
+            # the module type-checks on every platform CI runs mypy on.
+            msvcrt_locking = getattr(msvcrt, "locking", None)
+            lk_nbblk = getattr(msvcrt, "LK_NBLCK", 2)
+            if msvcrt_locking is None:
+                raise ConfigError("Configuration locking is unavailable on this platform")
             if os.fstat(fd).st_size == 0:
                 os.write(fd, b"\0")
                 os.fsync(fd)
             while True:
                 try:
                     os.lseek(fd, 0, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    msvcrt_locking(fd, lk_nbblk, 1)
                     acquired = True
                     break
-                except OSError:
+                except OSError as exc:
                     if time.monotonic() >= deadline:
-                        raise ConfigError("Timed out waiting for configuration writer lock")
+                        raise ConfigError("Timed out waiting for configuration writer lock") from exc
                     time.sleep(0.025)
         else:
             import fcntl
@@ -960,9 +1033,9 @@ def _configuration_write_lock(config_path: Path, timeout_seconds: float = 5.0):
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     acquired = True
                     break
-                except BlockingIOError:
+                except BlockingIOError as exc:
                     if time.monotonic() >= deadline:
-                        raise ConfigError("Timed out waiting for configuration writer lock")
+                        raise ConfigError("Timed out waiting for configuration writer lock") from exc
                     time.sleep(0.025)
         yield
     finally:

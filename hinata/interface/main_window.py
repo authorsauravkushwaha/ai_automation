@@ -259,6 +259,33 @@ class WindowSettingsMixin(_MainWindowSlices):
             self.assistant.config.speech.tts_voice_gender = voice_gender
 
 
+def _bounded_shutdown_decision(window: WindowChromeMixin) -> bool:
+    """Bounded cooperative shutdown: request a stop, give the local worker a
+    short drain window, then let the owner explicitly choose force-exit.
+
+    Returns True when the window may close, False when the owner declined.
+    Incomplete work stays durably parked and is never replayed automatically.
+    """
+    window.assistant.emergency_stop()
+    deadline = time.monotonic() + max(0.0, window._shutdown_drain_seconds)
+    while window.pending_tasks and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.05)
+    if not window.pending_tasks:
+        return True
+    choice = QMessageBox.question(
+        window,
+        "Task still running",
+        "Cancellation was requested but the local worker has not stopped "
+        f"within {window._shutdown_drain_seconds:.0f} seconds.\n\n"
+        "Force quit anyway? Incomplete work stays durably parked as "
+        "incomplete and is never replayed automatically.",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        QMessageBox.StandardButton.No,
+    )
+    return choice == QMessageBox.StandardButton.Yes
+
+
 class WindowChromeMixin(_MainWindowSlices):
     """One cohesive slice of :class:`MainWindow`.
 
@@ -636,12 +663,11 @@ class WindowChromeMixin(_MainWindowSlices):
     def show_status_dialog(self, status: dict[str, Any]) -> None:
         StatusDialog(status, self).exec()
 
+    #: Bounded cooperative drain window before the owner is offered force-exit.
+    _shutdown_drain_seconds: float = 5.0
+
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self.pending_tasks:
-            self.assistant.emergency_stop()
-            QMessageBox.information(
-                self, "Task in progress", "Cancellation requested. Wait for the local worker to stop before closing; external effects may still be pending."
-            )
+        if self.pending_tasks and not _bounded_shutdown_decision(self):
             event.ignore()
             return
         self._end_voice_session()

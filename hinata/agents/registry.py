@@ -22,7 +22,13 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from hinata.core.errors import BudgetTracker, CancellationToken, ClassifiedError, ErrorCategory, TaskBudget
+from hinata.core.errors import (
+    BudgetTracker,
+    CancellationToken,
+    ClassifiedError,
+    ErrorCategory,
+    TaskBudget,
+)
 from hinata.core.tool_registry import DEFAULT_MANIFESTS
 from hinata.core.types import ActionRequest, ActionResult
 from hinata.database.database import Database
@@ -223,6 +229,12 @@ class ResourceLockManager:
     def active_locks(self) -> dict[str, str]:
         with self._guard:
             return dict(self._owners)
+
+    def holder(self, resource_key: str) -> str:
+        """Current holder id for a resource key ("" when free or unknown)."""
+        norm = resource_key.strip().casefold()
+        with self._guard:
+            return self._owners.get(norm, "")
 
 
 def default_agent_manifests() -> tuple[AgentManifest, ...]:
@@ -513,6 +525,11 @@ class AgentRegistry:
     ) -> None:
         self.database = database
         self.traces: Any | None = None
+        # Iterative specialist executor (AgentExecutor).  Declared here so the
+        # attribute always exists; the composition root attaches the instance.
+        # When absent, delegate_iterative_subtask fails closed with a clean
+        # ClassifiedError instead of an AttributeError.
+        self.executor: Any | None = None
         # Agent reports are a durable runtime contract.  Upgrade an existing
         # database in place; never assume the composition root was the first
         # component to open this store.
@@ -1356,7 +1373,7 @@ class AgentRegistry:
                     "observations": observations[-10:],
                     "review_consensus": review_consensus,
                 },
-                evidence=collected_evidence[-16:],
+                evidence=[{"evidence": str(item)[:400]} for item in collected_evidence[-16:]],
                 proposed_actions=[],
                 model_identity=model_identity,
                 duration_ms=round(duration_ms, 2),

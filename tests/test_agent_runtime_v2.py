@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from hinata.agents.runtime import IterativeStepDecision
-from hinata.core.planner import ExecutionPlan
 from hinata.core.providers import ModelRouter
 from hinata.core.types import ActionRequest, ActionResult, AssistantResponse
 from tests.helpers import make_assistant

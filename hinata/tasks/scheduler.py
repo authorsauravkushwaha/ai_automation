@@ -125,6 +125,68 @@ class TaskScheduler:
         )
         return sched_id
 
+    def renew(
+        self,
+        schedule_id: str,
+        *,
+        next_run_epoch: float | None = None,
+        expires_epoch: float | None = None,
+    ) -> dict[str, Any]:
+        """Re-arm an eligible parked or expired schedule for a fresh bounded life.
+
+        Evidence gate: the latest attempt must not be ``unknown_outcome`` —
+        uncertain effects are reconciled first via
+        :meth:`reconcile_unknown_attempt`, never replayed by renewal.
+        Renewal does not replay history; it resets the run counter and grants a
+        new bounded lifetime under the same request, autonomy mode and budgets.
+        """
+        row = self.database.fetch_one(
+            "SELECT * FROM scheduled_tasks WHERE schedule_id = ?", (schedule_id,)
+        )
+        if row is None:
+            raise ValueError("Schedule ID does not exist")
+        last_status = str(row["last_status"] or "")
+        if last_status == "running":
+            raise ValueError("A run is in flight; wait for it to finish or for startup recovery to park it")
+        if last_status == "unknown_outcome":
+            raise ValueError(
+                "The latest attempt has an unknown outcome; reconcile it with owner evidence before renewing "
+                "(renewal never replays uncertain effects)"
+            )
+        now = time.time()
+        next_run = float(next_run_epoch) if next_run_epoch is not None else now
+        if not math.isfinite(next_run):
+            raise ValueError("Renewal next-run time must be finite")
+        expires = float(expires_epoch) if expires_epoch is not None else next_run + 30 * 86400
+        if not math.isfinite(expires) or expires <= next_run:
+            raise ValueError("Renewal expiry must be finite and later than the first run")
+        with self.database.connect() as conn:
+            claimed = conn.execute(
+                """UPDATE scheduled_tasks
+                   SET enabled = 1, last_status = 'renewed', run_count = 0,
+                       next_run_epoch = ?, expires_epoch = ?, updated_at = datetime('now')
+                   WHERE schedule_id = ? AND enabled = 0 AND last_status != 'running'
+                     AND last_status != 'unknown_outcome'""",
+                (next_run, expires, schedule_id),
+            ).rowcount
+        if not claimed:
+            state = self.database.fetch_one(
+                "SELECT enabled, last_status FROM scheduled_tasks WHERE schedule_id = ?", (schedule_id,)
+            )
+            if state is not None and int(state["enabled"]) == 1:
+                raise ValueError("Schedule is already active; nothing to renew")
+            raise ValueError("Schedule state changed during renewal; nothing was changed")
+        renewed = self.get(schedule_id)
+        return {
+            "schedule_id": schedule_id,
+            "previous_status": last_status,
+            "status": "renewed",
+            "next_run_epoch": next_run,
+            "expires_epoch": expires,
+            "run_count": 0,
+            "schedule": renewed,
+        }
+
     def cancel(self, schedule_id: str) -> bool:
         with self.database.connect() as conn:
             cur = conn.execute(
@@ -503,7 +565,7 @@ class TaskScheduler:
             return "MISSING"
         if target.is_file():
             st = target.stat()
-            hasher.update(f"file:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+            hasher.update(f"file:{st.st_size}:{st.st_mtime_ns}".encode())
             return hasher.hexdigest()
         count = 0
         for dirpath, dirnames, filenames in os.walk(target):
@@ -515,7 +577,7 @@ class TaskScheduler:
                 try:
                     st = fp.stat()
                     rel = fp.relative_to(target).as_posix()
-                    hasher.update(f"{rel}:{st.st_size}:{st.st_mtime_ns}\n".encode("utf-8"))
+                    hasher.update(f"{rel}:{st.st_size}:{st.st_mtime_ns}\n".encode())
                 except OSError:
                     continue
                 count += 1

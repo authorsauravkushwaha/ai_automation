@@ -562,6 +562,37 @@ class ControlCenterTests(unittest.TestCase):
         finally:
             dialog.deleteLater()
 
+    def test_dashboard_binds_approval_queue_scheduler_and_budgets(self) -> None:
+        import json as _json
+
+        dialog = self._dialog()
+        try:
+            # A durable task awaiting owner approval and a real schedule.
+            self.assistant.database.execute(
+                "INSERT INTO agent_tasks (id, objective, source, state) "
+                "VALUES ('t-cc-1', 'approve me', 'test', 'AWAITING_APPROVAL')"
+            )
+            sched_id = self.assistant.scheduler.schedule(
+                title="cc job", request_text="system info"
+            )
+            dialog.refresh_all()
+            dash = _json.loads(dialog.dashboard_view.toPlainText())
+            self.assertIn("approval_queue", dash)
+            self.assertIn("scheduler_status", dash)
+            self.assertIn("budgets", dash)
+            self.assertIn("t-cc-1", {row["id"] for row in dash["approval_queue"]})
+            listed = (
+                dash["scheduler_status"]["active"]
+                + dash["scheduler_status"]["parked_or_expired"]
+            )
+            self.assertTrue(any(s["schedule_id"] == sched_id for s in listed))
+            self.assertGreater(
+                dash["budgets"]["default_request_budget"]["max_tool_calls"], 0
+            )
+            self.assertIn("concurrency", dash["budgets"])
+        finally:
+            dialog.deleteLater()
+
     def test_autonomy_combo_reflects_the_orchestrator(self) -> None:
         dialog = self._dialog()
         try:

@@ -354,6 +354,10 @@ class AgenticConfig:
     max_parallel_readonly: int = 2
     watch_triggers_enabled: bool = False
     watch_poll_seconds: float = 5.0
+    # Automatic retention for operational history (0 = keep forever).
+    # Never touches the audit chain, safety ledgers, conversations, or
+    # audit-significant schedule attempts. See hinata/core/retention.py.
+    retention_days: int = 0
 
     def validate(self) -> None:
         _require_bool(self.ultron_enabled, "agentic.ultron_enabled")
@@ -388,6 +392,9 @@ class AgenticConfig:
             raise ConfigError("agentic.max_duration_seconds must be between 1 and 3600")
         if not 1.0 <= tool_timeout <= 300.0:
             raise ConfigError("agentic.per_tool_timeout_seconds must be between 1 and 300")
+        retention = _require_int(self.retention_days, "agentic.retention_days")
+        if not 0 <= retention <= 3650:
+            raise ConfigError("agentic.retention_days must be between 0 (off) and 3650")
 
 
 @dataclass(slots=True)

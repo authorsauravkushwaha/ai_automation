@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import gzip
 import hashlib
 import hmac
 import io
 import json
 import os
-from pathlib import Path
 import secrets
 import shlex
 import shutil
@@ -18,6 +16,8 @@ import sys
 import tarfile
 import time
 import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from hinata.agents.reviewer import PolyglotVerifier
@@ -92,18 +92,22 @@ class ProjectFactory:
         if callable(getattr(self.secrets_store, "ensure_key", None)):
             master = self.secrets_store.ensure_key()
             return hmac.new(master, b"hinata-ed25519-release-v1", hashlib.sha256).digest()
-        if self.secrets_store is not None:
-            existing = self.secrets_store.get_secret(self._SIGNING_SECRET_NAME)
+        # Duck-typed: only stores that implement get_secret/set_secret reach
+        # this branch; LocalVault (ensure_key) is handled above.
+        get_secret = getattr(self.secrets_store, "get_secret", None)
+        set_secret = getattr(self.secrets_store, "set_secret", None)
+        if self.secrets_store is not None and callable(get_secret) and callable(set_secret):
+            existing = get_secret(self._SIGNING_SECRET_NAME)
             if existing:
                 try:
-                    seed = bytes.fromhex(existing.strip())
+                    seed = bytes.fromhex(str(existing).strip())
                 except ValueError:
-                    seed = existing.encode("utf-8")
+                    seed = str(existing).encode("utf-8")
                 if len(seed) == 32:
                     return seed
             generated = secrets.token_bytes(32)
             try:
-                self.secrets_store.set_secret(self._SIGNING_SECRET_NAME, generated.hex())
+                set_secret(self._SIGNING_SECRET_NAME, generated.hex())
                 return generated
             except Exception as exc:
                 raise RuntimeError("A persistent private signing key could not be stored") from exc

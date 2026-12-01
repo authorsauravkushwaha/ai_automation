@@ -603,6 +603,7 @@ class LLMManager:
     def _remote_chat(self, messages: list[dict[str, str]], system: str, *, format: str | None,
                      num_predict: int | None, cancel_token: CancellationToken | None) -> str:
         from urllib.parse import urlsplit
+
         from hinata.automation.web_search import is_safe_public_url
         from hinata.security.net_guards import build_loopback_opener, build_public_web_opener
 

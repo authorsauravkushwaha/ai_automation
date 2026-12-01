@@ -15,10 +15,10 @@ preflight executor.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import hashlib
 import json
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 from hinata.agents.registry import AgentManifest, SubtaskReport
@@ -90,6 +90,67 @@ class AgentExecutor:
         self.llm = llm
         self.enabled = enabled
         self.max_report_tokens = max(128, min(max_report_tokens, 1200))
+
+    @staticmethod
+    def _clean_text(value: Any, *, field: str, max_len: int, required: bool) -> str:
+        """Normalise one untrusted model-report text field to a bounded string."""
+        text = str(value if value is not None else "").strip()
+        if required and not text:
+            raise ValueError(f"Required iterative field '{field}' is empty")
+        return text[: max(0, max_len)]
+
+    @staticmethod
+    def _clean_string_list(value: Any, *, field: str) -> list[str]:
+        """Normalise an untrusted model-report string list; non-lists are rejected."""
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError(f"Iterative field '{field}' must be a list")
+        return [str(item).strip()[:400] for item in value[:24] if str(item).strip()]
+
+    @staticmethod
+    def _clean_proposals(value: Any, manifest: AgentManifest) -> list[dict[str, Any]]:
+        """Validate proposed actions against the manifest's declared tool scope.
+
+        Arguments are normalised to plain JSON-able values with bounded string
+        lengths.  Tools outside ``manifest.allowed_tools`` are rejected here so
+        the registry's central scope check sees a well-formed, in-scope list.
+        """
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("Iterative field 'proposed_actions' must be a list")
+        cleaned: list[dict[str, Any]] = []
+        for index, item in enumerate(value[:16]):
+            if not isinstance(item, dict):
+                raise ValueError(f"Proposed action {index + 1} must be a JSON object")
+            tool = str(item.get("tool", "")).strip()
+            if not tool or tool not in manifest.allowed_tools:
+                raise ValueError(
+                    f"Proposed tool {tool!r} is outside specialist scope {sorted(manifest.allowed_tools)}"
+                )
+            raw_args = item.get("arguments", {})
+            if not isinstance(raw_args, dict):
+                raise ValueError(f"Arguments for tool {tool!r} must be a JSON object")
+            arguments: dict[str, Any] = {}
+            for key, arg_value in list(raw_args.items())[:32]:
+                key_text = str(key).strip()[:64]
+                if not key_text:
+                    continue
+                if isinstance(arg_value, str):
+                    arguments[key_text] = arg_value[:2000]
+                elif isinstance(arg_value, (int, float, bool)) or arg_value is None:
+                    arguments[key_text] = arg_value
+                elif isinstance(arg_value, (list, dict)):
+                    try:
+                        serialized = json.dumps(arg_value, ensure_ascii=False, default=str)
+                    except (TypeError, ValueError):
+                        raise ValueError(f"Argument '{key_text}' is not JSON-serialisable") from None
+                    arguments[key_text] = serialized[:2000]
+                else:
+                    arguments[key_text] = str(arg_value)[:2000]
+            cleaned.append({"tool": tool, "arguments": arguments})
+        return cleaned
 
     @staticmethod
     def _assignment_payload(

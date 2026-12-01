@@ -1,10 +1,10 @@
 """Persistent, bounded closed-loop autonomous goal orchestration."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
 import json
 import threading
 import uuid
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from hinata.core.errors import BudgetTracker, CancellationToken, ClassifiedError, TaskBudget
@@ -59,8 +59,8 @@ class AgentRuntimeV2:
 
     def __init__(self, orchestrator: Any) -> None:
         self.orchestrator = orchestrator
-        from hinata.core.planner import ClarificationEngine
         from hinata.agents.reviewer import ObjectiveAcceptanceEngine
+        from hinata.core.planner import ClarificationEngine
         self.clarifier = ClarificationEngine(orchestrator.memory.database)
         self.acceptance_engine = ObjectiveAcceptanceEngine(
             orchestrator.reviewer, llm=orchestrator.llm

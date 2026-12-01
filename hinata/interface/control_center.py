@@ -231,12 +231,35 @@ class AgentControlCenterDialog(QDialog):
             self.posture_label.setText(f"Posture: COMMANDER ({ov['commander_remaining_seconds']:.0f}s)")
         else:
             self.posture_label.setText("Posture: STANDARD")
+        runtime = self.assistant.runtime_observability_snapshot()
+        # Owner-attention queue: durable tasks that need a human decision or
+        # whose outcome is uncertain. Bounded snapshot, not a live stream.
+        attention_rows = self.assistant.database.fetch_all(
+            "SELECT id, objective, state, source, updated_at FROM agent_tasks "
+            "WHERE state IN ('AWAITING_APPROVAL', 'VERIFYING', 'PAUSED', 'WAITING_FOR_DEPENDENCY') "
+            "ORDER BY updated_at DESC LIMIT 20"
+        )
+        schedules = self.assistant.scheduler.list_schedules(limit=20)
         dash: dict[str, Any] = {
             "tactical_override": ov,
             "autonomy_mode": self.assistant.orchestrator.autonomy_mode,
-            "scheduled_daemons": self.assistant.scheduler.list_schedules(active_only=True),
+            "approval_queue": [dict(row) for row in attention_rows],
+            "scheduler_status": {
+                "active": [s for s in schedules if s.get("enabled")],
+                "parked_or_expired": [
+                    {"schedule_id": s["schedule_id"], "title": s["title"],
+                     "last_status": s.get("last_status", "")}
+                    for s in schedules if not s.get("enabled")
+                ],
+                "watch_triggers": runtime["watch_triggers"],
+            },
+            "budgets": {
+                "default_request_budget": self.assistant.orchestrator.default_budget.to_dict(),
+                "concurrency": runtime["concurrency"],
+            },
+            "scheduled_daemons": schedules,
             "metrics": self.assistant.tracer.metrics_snapshot(),
-            "agent_runtime": self.assistant.runtime_observability_snapshot(),
+            "agent_runtime": runtime,
             "recent_runs": self.assistant.tracer.recent_runs(10),
         }
         self.dashboard_view.setPlainText(json.dumps(dash, indent=2, ensure_ascii=False))
