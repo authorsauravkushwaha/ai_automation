@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 from typing import Any
+from unittest.mock import patch
 
 from hinata.web.server import build_server
 from tests.helpers import make_assistant
@@ -143,6 +144,36 @@ class WebUITests(unittest.TestCase):
         self.assertEqual(payload["status"], "completed")
         self.assertIn("os", payload["text"])
         self.assertFalse(payload["needs_confirmation"])
+
+    def test_background_goal_api_queues_and_exposes_durable_status(self) -> None:
+        with patch.object(self.assistant, "start_autonomous_goal", return_value={
+            "run_id": "goal-test-run", "state": "QUEUED",
+        }) as start:
+            status, payload = self.api("POST", "/api/goal/start", {
+                "text": "create folder Documents/demo", "autonomy_mode": "LOW_RISK_AUTONOMY",
+                "max_cycles": 2,
+            })
+        self.assertEqual(status, 202)
+        self.assertEqual(payload["goal_run"]["run_id"], "goal-test-run")
+        start.assert_called_once()
+        with patch.object(self.assistant.orchestrator, "autonomous_goal_status", return_value={
+            "run_id": "goal-test-run", "state": "EXECUTING", "worker_alive": True,
+        }):
+            status, payload = self.api("GET", "/api/goal-runs/goal-test-run")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["goal_run"]["state"], "EXECUTING")
+
+    def test_background_goal_approval_endpoint_requires_boolean(self) -> None:
+        status, payload = self.api("POST", "/api/goal/approve", {"run_id": "run-1", "approved": "yes"})
+        self.assertEqual(status, 400)
+        self.assertEqual(payload["error"], "invalid_approval")
+        with patch.object(self.assistant.orchestrator, "resume_autonomous_goal", return_value={
+            "run_id": "run-1", "state": "QUEUED", "approved": True,
+        }) as resume:
+            status, payload = self.api("POST", "/api/goal/approve", {"run_id": "run-1", "approved": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["approved"])
+        resume.assert_called_once_with("run-1", approved=True)
 
     def test_empty_request_is_rejected(self) -> None:
         status, payload = self.api("POST", "/api/ask", {"text": "   "})

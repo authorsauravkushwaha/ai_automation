@@ -41,7 +41,7 @@ class SetupReliabilityRegressionTests(unittest.TestCase):
             try:
                 status = assistant.ultron_status()
                 self.assertTrue(status["enabled"])
-                self.assertEqual(status["thinking_mode"], "ultra")
+                self.assertEqual(status["thinking_mode"], assistant._hardware_thinking_default()[0])
                 self.assertEqual(status["autonomy_mode"], "LOW_RISK_AUTONOMY")
             finally:
                 assistant.close()

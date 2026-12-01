@@ -29,6 +29,14 @@ class ActionResult:
         self.message = redact_text(self.message)
         self.data = redact_value(self.data)
 
+    @property
+    def ok(self) -> bool:
+        return self.success
+
+    @property
+    def summary(self) -> str:
+        return self.message
+
     @classmethod
     def failure(cls, tool: str, message: str, status: str = "failed") -> ActionResult:
         return cls(tool=tool, success=False, message=message, status=status)

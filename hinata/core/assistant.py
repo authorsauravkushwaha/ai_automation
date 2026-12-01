@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+import time
 from dataclasses import asdict, replace
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -57,6 +59,15 @@ class HinataAssistant:
         llm_enabled: bool | None = None, ultron_enabled: bool | None = None,
     ) -> None:
         self.config = config or load_config()
+        self._requested_ultron_override = ultron_enabled
+        self._requested_llm_enabled = llm_enabled
+        self._requested_thinking_mode = self.config.thinking.mode
+        self._requested_thinking_enabled = self.config.thinking.enabled
+        self._requested_autonomy_mode = self.config.agentic.autonomy_mode
+        self._runtime_resolution_lock = threading.RLock()
+        self._runtime_resolution_cache: dict[str, Any] | None = None
+        self._runtime_resolution_cached_at = 0.0
+        self._persisted_config_snapshot: dict[str, Any] = {}
         self._ultron_previous: tuple[str, bool, str] | None = None
         self._ultron_applied: tuple[str, bool, str] | None = None
         self._log_handler: RotatingFileHandler | None = None
@@ -81,8 +92,27 @@ class HinataAssistant:
             encryption_backend=self.config.security.database_encryption_backend,
         )
         self.ollama = OllamaService(self.config.ollama)
-        self.llm = LLMManager(self.config.ollama, self.ollama)
-        self.embeddings = OllamaEmbeddings(self.llm, self.config.ollama.embedding_model)
+
+        def resolve_model_secret(name: str) -> str | None:
+            row = self.database.get_setting("secret." + name)
+            if not row:
+                return None
+            if self.vault is None:
+                return None
+            try:
+                return self.vault.unprotect_text(row, context="secret:" + name)
+            except Exception:
+                return None
+
+        self.llm = LLMManager(
+            self.config.ollama, self.ollama, secret_resolver=resolve_model_secret,
+            online_mode_enabled=self.config.security.online_mode_enabled,
+            allowed_online_domains=self.config.security.allowed_online_domains,
+        )
+        self.embeddings = (
+            OllamaEmbeddings(self.llm, self.config.ollama.embedding_model)
+            if self.config.ollama.provider == "ollama" and self.config.ollama.enabled else None
+        )
         self.memory = Memory(
             self.database,
             self.config.memory.conversation_limit,
@@ -194,7 +224,10 @@ class HinataAssistant:
             online_mode_enabled=self.config.security.online_mode_enabled,
             windows=WindowsControl(),
             system=SystemInfo(),
-            llm_enabled=self.config.ollama.enabled if llm_enabled is None else llm_enabled,
+            llm_enabled=(
+                (self.config.ollama.enabled or self.config.ollama.provider == "openai_compatible")
+                if llm_enabled is None else llm_enabled
+            ),
             pull_missing_model=self.config.ollama.auto_pull,
             web_automation=self.web_automation,
             identity_vault=self.identity_vault,
@@ -207,7 +240,8 @@ class HinataAssistant:
             thinking=self.thinking,
             thinking_enabled=(
                 self.config.thinking.enabled
-                and (self.config.ollama.enabled if llm_enabled is None else llm_enabled)
+                and ((self.config.ollama.enabled or self.config.ollama.provider == "openai_compatible")
+                     if llm_enabled is None else llm_enabled)
                 and self.config.thinking.mode != "off"
             ),
         )
@@ -223,10 +257,26 @@ class HinataAssistant:
             self.config.speech, self.microphone, self.stt, self.tts, self.speaker
         )
         self.vision = LocalVisionAdapter(self.files, self.llm)
+        self._persisted_config_snapshot = {
+            "known": self.config.source_path is not None,
+            "source_path": str(self.config.source_path) if self.config.source_path else "",
+            "inference_enabled": self.config.ollama.enabled,
+            "thinking_enabled": self.config.thinking.enabled,
+            "thinking_mode": self.config.thinking.mode,
+            "ultron_enabled": self.config.agentic.ultron_enabled,
+            "autonomy_mode": self.config.agentic.autonomy_mode,
+            "provider": self.config.ollama.provider,
+            "model": (self.config.ollama.api_model if self.config.ollama.provider == "openai_compatible"
+                      else self.config.ollama.model),
+        }
         # Apply at the shared composition root, including desktop/voice entry points.
         self.set_ultron_mode(
             self.config.agentic.ultron_enabled if ultron_enabled is None else ultron_enabled
         )
+        if self.config.agentic.watch_triggers_enabled:
+            self.orchestrator.start_watch_background(
+                poll_seconds=self.config.agentic.watch_poll_seconds
+            )
 
     def _configure_logging(self) -> None:
         root = logging.getLogger("hinata")
@@ -248,6 +298,133 @@ class HinataAssistant:
         return self.orchestrator.process(text, source="text", autonomy_mode=autonomy_mode,
                                          budget_tracker=budget_tracker)
 
+    def run_autonomous_goal(self, objective: str, **kwargs: Any) -> Any:
+        return self.orchestrator.run_autonomous_goal(objective, **kwargs)
+
+    def start_autonomous_goal(self, objective: str, **kwargs: Any) -> dict[str, Any]:
+        return self.orchestrator.start_autonomous_goal(objective, **kwargs)
+
+    def run_specialist_goal(self, *, agent_id: str, objective: str, **kwargs: Any) -> dict[str, Any]:
+        return self.orchestrator.run_specialist_goal(agent_id=agent_id, objective=objective, **kwargs)
+
+    def runtime_observability_snapshot(self) -> dict[str, Any]:
+        return self.orchestrator.runtime_observability_snapshot()
+
+    def _invalidate_runtime_resolution(self) -> None:
+        with self._runtime_resolution_lock:
+            self._runtime_resolution_cache = None
+            self._runtime_resolution_cached_at = 0.0
+
+    def _hardware_thinking_default(self) -> tuple[str, dict[str, Any]]:
+        """Select a conservative default from detected capacity, never over an explicit mode."""
+        try:
+            detected = self.hardware.detect()
+        except Exception as exc:
+            return "quick", {"profile_name": "unknown", "probe_error": type(exc).__name__}
+        profile = detected.get("recommended_profile", {})
+        name = str(profile.get("profile_name", "conservative_cpu"))
+        mode = {"accelerated": "deep", "balanced": "balanced"}.get(name, "quick")
+        return mode, {"profile_name": name, "notes": str(profile.get("notes", ""))[:240]}
+
+    def resolve_runtime_configuration(
+        self, *, refresh: bool = False, probe_model: bool = True,
+    ) -> dict[str, Any]:
+        """Resolve requested, loaded, effective, hardware, model, and safety state once.
+
+        Model readiness is a live bounded probe for Ollama. The OpenAI-compatible
+        provider can only be marked configured here; its endpoint is not probed by
+        a status request, so the UI never presents it as verified-ready.
+        """
+        now = time.monotonic()
+        with self._runtime_resolution_lock:
+            if (probe_model and not refresh and self._runtime_resolution_cache is not None
+                    and now - self._runtime_resolution_cached_at < 3.0):
+                return json.loads(json.dumps(self._runtime_resolution_cache))
+
+        provider = self.config.ollama.provider
+        llm_enabled = bool(self.orchestrator.llm_enabled)
+        if not llm_enabled:
+            model = {"provider": provider, "configured": True, "ready": False, "state": "inference_disabled"}
+        elif not probe_model:
+            model = {"provider": provider, "configured": True, "ready": None, "state": "not_checked"}
+        elif provider == "openai_compatible":
+            try:
+                status = self.llm.status()
+                configured = bool(status.get("available") and status.get("installed"))
+            except Exception:
+                configured = False
+            model = {
+                "provider": provider, "configured": configured, "ready": None,
+                "state": "configured_unverified" if configured else "configuration_unavailable",
+                "model": self.config.ollama.api_model,
+                "readiness_note": "Remote endpoint health is not probed by status; readiness remains unverified.",
+            }
+        else:
+            try:
+                status = self.llm.status()
+                ready = bool(status.get("available") and status.get("installed"))
+                state = "ready" if ready else ("model_missing" if status.get("available") else "service_unavailable")
+                model = {
+                    "provider": provider, "configured": True, "ready": ready, "state": state,
+                    "model": str(status.get("model", self.config.ollama.model)),
+                    "installed": bool(status.get("installed")),
+                }
+            except Exception as exc:
+                model = {"provider": provider, "configured": True, "ready": False,
+                         "state": "probe_failed", "probe_error": type(exc).__name__}
+
+        configured_thinking = bool(self.config.thinking.enabled and self.thinking.mode != "off")
+        effective_thinking = bool(self.orchestrator.thinking_enabled and self.orchestrator.thinking_active)
+        operational = bool(configured_thinking and effective_thinking and model.get("ready") is True)
+        try:
+            detected = self.hardware.detect()
+            hw_profile = detected.get("recommended_profile", {})
+            hardware = {
+                "profile_name": str(hw_profile.get("profile_name", "unknown")),
+                "total_ram_gb": hw_profile.get("total_ram_gb"),
+                "recommended_context_tokens": hw_profile.get("recommended_context_tokens"),
+                "gpu": detected.get("gpu", {}).get("available", False),
+            }
+        except Exception as exc:
+            hardware = {"profile_name": "unknown", "probe_error": type(exc).__name__}
+
+        requested_ultron = (self.config.agentic.ultron_enabled if self._requested_ultron_override is None
+                            else self._requested_ultron_override)
+        resolution = {
+            "requested": {
+                "ultron_enabled": requested_ultron,
+                "inference_enabled": (self.config.ollama.enabled if self._requested_llm_enabled is None
+                                      else self._requested_llm_enabled),
+                "thinking_enabled": self._requested_thinking_enabled,
+                "thinking_mode": self._requested_thinking_mode,
+                "autonomy_mode": self._requested_autonomy_mode,
+            },
+            "persisted": dict(self._persisted_config_snapshot),
+            "effective": {
+                "ultron_enabled": self._ultron_previous is not None,
+                "inference_enabled": bool(self.orchestrator.llm_enabled),
+                "thinking_enabled": effective_thinking,
+                "thinking_operational": operational,
+                "thinking_mode": self.thinking.mode,
+                "autonomy_mode": self.orchestrator.autonomy_mode,
+            },
+            "hardware": hardware,
+            "model": model,
+            "safety": {
+                "strict_offline": self.config.security.strict_offline,
+                "autonomy_mode": self.orchestrator.autonomy_mode,
+                "approval_and_pin_gates": "enforced by central permission manager",
+            },
+            "temporary_overrides": {
+                "ultron_session_preset": self._ultron_previous is not None,
+                "cli_ultron_override": self._requested_ultron_override,
+            },
+        }
+        with self._runtime_resolution_lock:
+            self._runtime_resolution_cache = resolution
+            self._runtime_resolution_cached_at = time.monotonic()
+        return json.loads(json.dumps(resolution))
+
     def set_ultron_mode(self, enabled: bool) -> dict[str, Any]:
         """Owner-only session preset; never grants approvals or raises budgets."""
         if enabled:
@@ -256,9 +433,12 @@ class HinataAssistant:
                     self.thinking.mode, self.orchestrator.thinking_enabled,
                     self.orchestrator.autonomy_mode,
                 )
-            # Default-on is a preset, not authority to erase an explicit owner policy.
-            mode = self.config.thinking.mode if self.config.explicit_thinking_mode or self.config.thinking.mode == "off" else "ultra"
-            self.set_thinking_mode(mode)
+            # An explicitly saved or non-default in-memory choice remains owner-controlled.
+            if self.config.explicit_thinking_mode or self.config.thinking.mode != "balanced":
+                mode = self.config.thinking.mode
+            else:
+                mode, _ = self._hardware_thinking_default()
+            self.set_thinking_mode(mode, _record_request=False)
             autonomy = self.config.agentic.autonomy_mode
             if not self.config.explicit_autonomy_mode and autonomy not in {"SUGGEST_ONLY", "APPROVAL_EACH_STEP"}:
                 autonomy = "OFFLINE_AUTONOMY" if self.config.security.strict_offline else "LOW_RISK_AUTONOMY"
@@ -274,19 +454,23 @@ class HinataAssistant:
                 self.orchestrator.set_autonomy_mode(autonomy)
             self._ultron_previous = None
             self._ultron_applied = None
+        self._invalidate_runtime_resolution()
         return self.ultron_status()
 
-    def ultron_status(self) -> dict[str, Any]:
+    def ultron_status(self, resolution: dict[str, Any] | None = None) -> dict[str, Any]:
+        resolution = resolution or self.resolve_runtime_configuration()
         return {
             "enabled": self._ultron_previous is not None,
             "scope": "session only",
-            "model_readiness": "not_checked; use status/doctor for a live model check",
+            "model_readiness": resolution["model"]["state"],
+            "model_ready": resolution["model"]["ready"],
+            "thinking_configured": bool(self.config.thinking.enabled and self.thinking.mode != "off"),
+            "thinking_enabled": bool(self.orchestrator.thinking_enabled),
             "modified": self._ultron_applied is not None and self._ultron_applied != (self.thinking.mode, self.orchestrator.thinking_enabled, self.orchestrator.autonomy_mode),
             "thinking_mode": self.thinking.mode,
-            "deliberation_available": bool(
-                self.orchestrator.llm_enabled and self.orchestrator.thinking_active
-            ),
+            "deliberation_available": bool(resolution["effective"]["thinking_operational"]),
             "autonomy_mode": self.orchestrator.autonomy_mode,
+            "configuration_resolution": resolution,
             "limits": asdict(self.orchestrator.default_budget),
             "limit_scope": "Request counters and cooperative deadlines; token estimates, not OS memory/thread isolation",
             "approval_policy": "Unchanged: confirmation/PIN gates remain active; revised plans need approval.",
@@ -312,15 +496,56 @@ class HinataAssistant:
                            "arguments": response.action.arguments if response.action else {},
                            "requires_fresh_owner_approval": response.needs_confirmation or response.needs_pin}}
 
-    def set_thinking_mode(self, mode: str) -> str:
-        """Change how hard HINATA thinks before answering; persists for this session."""
-        resolved = self.thinking.set_mode(mode)
-        self.orchestrator.thinking_enabled = bool(self.config.thinking.enabled and self.orchestrator.llm_enabled) and resolved != "off"
+    def set_autonomy_mode(self, mode: str) -> str:
+        """Set the validated session autonomy policy without changing safety gates."""
+        resolved = self.orchestrator.set_autonomy_mode(mode)
+        self.config.agentic.autonomy_mode = resolved
+        self.config.explicit_autonomy_mode = True
+        self._requested_autonomy_mode = resolved
+        self._invalidate_runtime_resolution()
         return resolved
 
-    def thinking_status(self) -> dict[str, Any]:
+    def set_runtime_llm_enabled(self, enabled: bool) -> None:
+        if type(enabled) is not bool:
+            raise ValueError("Inference enablement must be a boolean")
+        self._requested_llm_enabled = enabled
+        self.orchestrator.llm_enabled = enabled
+        self.orchestrator.thinking_enabled = bool(
+            enabled and self.config.thinking.enabled and self.thinking.mode != "off"
+        )
+        self._invalidate_runtime_resolution()
+
+    def set_thinking_enabled(self, enabled: bool) -> bool:
+        if type(enabled) is not bool:
+            raise ValueError("Thinking enablement must be a boolean")
+        self.config.thinking.enabled = enabled
+        self._requested_thinking_enabled = enabled
+        self.orchestrator.thinking_enabled = bool(
+            enabled and self.orchestrator.llm_enabled and self.thinking.mode != "off"
+        )
+        self._invalidate_runtime_resolution()
+        return self.orchestrator.thinking_enabled
+
+    def set_thinking_mode(self, mode: str, *, _record_request: bool = True) -> str:
+        """Change the session thinking profile; persistence is an explicit separate action."""
+        resolved = self.thinking.set_mode(mode)
+        if _record_request:
+            self._requested_thinking_mode = resolved
+        self.orchestrator.thinking_enabled = bool(self.config.thinking.enabled and self.orchestrator.llm_enabled) and resolved != "off"
+        self._invalidate_runtime_resolution()
+        return resolved
+
+    def thinking_status(self, resolution: dict[str, Any] | None = None) -> dict[str, Any]:
         status = self.thinking.status()
-        status["enabled"] = self.orchestrator.thinking_enabled
+        resolution = resolution or self.resolve_runtime_configuration()
+        status.update({
+            "enabled": bool(resolution["effective"]["thinking_operational"]),
+            "configured_enabled": bool(self.config.thinking.enabled and self.thinking.mode != "off"),
+            "runtime_enabled": bool(self.orchestrator.thinking_enabled),
+            "model_ready": resolution["model"]["ready"],
+            "availability": resolution["model"]["state"],
+            "configuration_resolution": resolution,
+        })
         status["maximums"] = {
             "max_seconds": self.config.thinking.max_seconds,
             "max_model_calls": self.config.thinking.max_model_calls,
@@ -493,7 +718,8 @@ class HinataAssistant:
         from hinata.speech.text_to_speech import output_readiness
 
         hardware = self.hardware.detect()
-        model_status = self.llm.status() if check_model else {"model": self.config.ollama.model}
+        resolution = self.resolve_runtime_configuration(refresh=check_model, probe_model=check_model)
+        model_status = self.llm.status() if check_model else {"model": self.config.ollama.model, "checked": False}
         return {
             "version": __import__("hinata").__version__,
             "schema_version": self.database.schema_version,
@@ -502,8 +728,8 @@ class HinataAssistant:
             "log": str(self.config.log_path),
             "allowed_roots": [str(path) for path in self.config.security.allowed_roots],
             "autonomy_mode": self.orchestrator.autonomy_mode,
-            "thinking": self.thinking_status(),
-            "ultron": self.ultron_status(),
+            "thinking": self.thinking_status(resolution),
+            "ultron": self.ultron_status(resolution),
             "tactical_override": self.override_controller.status(),
             "offline_policy": self.offline_guard.status(),
             "web_search": {
@@ -552,7 +778,8 @@ class HinataAssistant:
             "recommended_ai_fleet": select_optimal_fleet_pack(hardware).to_dict(),
             "local_image_model_ready": is_model_ready(model_directory(self.config.data_dir)),
             "configured_model_roles": {
-                "chat": self.config.ollama.model,
+                "chat": (self.config.ollama.api_model if self.config.ollama.provider == "openai_compatible"
+                         else self.config.ollama.model),
                 "planner": self.config.ollama.planner_model,
                 "coder": self.config.ollama.coding_model,
                 "reviewer": self.config.ollama.reviewer_model,
@@ -582,10 +809,12 @@ class HinataAssistant:
 
     def close(self) -> None:
         self.scheduler.stop_background()
+        agent_workers_stopped = self.orchestrator.agent_runtime.stop(timeout=5.0)
+        self.orchestrator.task_scheduler.stop_watch_background()
         self.knowledge_watcher.stop()
         with self.orchestrator._inflight_lock:
             active_tools = any(not future.done() for future in self.orchestrator._inflight_tools)
-        if active_tools or (self.scheduler._worker is not None and self.scheduler._worker.is_alive()):
+        if active_tools or not agent_workers_stopped or (self.scheduler._worker is not None and self.scheduler._worker.is_alive()):
             self.emergency_stop()
             logging.getLogger("hinata").warning("Unresolved worker at shutdown; retaining policy guards/resources until worker exits")
             return

@@ -76,6 +76,31 @@ The call now carries a zero-tool `BudgetTracker`. The real execution path is cov
 by `test_scheduled_zero_tool_budget_blocks_dispatch`, which asserts the dispatcher
 is never called. Do not describe this raw JSON as “36 security tests passed.”
 
+## Agent Runtime 2.0 closure note (2026-11-30)
+
+The following capability families have since advanced beyond the historical gap counts in this
+report: `AgentRuntimeV2` now coordinates bounded persistent goal execution with independent
+acceptance and corrective replans; iterative specialists persist each iteration and route tool
+proposals through central authorization; startup recovery reconciles stale task leases and parks
+interrupted scheduled attempts without replay; local file compensation is pre/post-image based
+and refuses drift or `UNKNOWN_OUTCOME`; dependency waits and bounded filesystem watches are
+implemented; benchmark history is persisted for role routing; and Project Factory can iterate, package CycloneDX SBOMs with Ed25519 provenance signatures,
+independently verify releases, and stage verified artifacts either locally or over pinned OpenSSH.
+Remote SSH staging verifies the remote archive digest, atomically switches a `current` symlink,
+requires an explicit constrained HTTPS/localhost health endpoint, and conditionally restores the prior
+pointer if the probe fails; it does not run arbitrary application-supplied commands. CLI, Web, and
+desktop Control Center expose runtime snapshots and signed audit checkpoints. OpenAI-compatible
+chat inference is available only when explicitly configured with HTTPS, online mode, an exact
+allowed-domain entry, encrypted-at-rest storage, and a key saved with `hinata model-key set`.
+
+These remain bounded capabilities, not evidence of unrestricted agency. Unknown side effects are
+still parked rather than blindly replayed; an operator must establish what happened before retrying.
+The local background watch runner can be enabled explicitly with `agentic.watch_triggers_enabled`
+and uses bounded polling; it is not an OS event subscription or service manager. Ed25519 release
+signing requires system OpenSSL; audit-chain checkpoint receipts remain HMAC-authenticated. The
+historical counts and validation totals above remain historical and must not be read as current
+Runtime 2.0 test results; current checks are reported in the latest change summary.
+
 ## Status meanings
 
 - **Implemented**: the specific defect has a code change, with the portable suite
@@ -93,7 +118,46 @@ Evidence abbreviations: **R** = `tests/test_ultron_remediation.py`; **U** =
 `tests/test_ultron_hardening.py`. Paths are current paths; the
 baseline audit's line numbers intentionally remain historical.
 
-**Status totals:** 62 implemented, 0 validation pending, 27 partial, 11 open.
+### Prompt 1 — Current-branch runtime configuration and persistence
+
+**Scope:** Reconcile the current code with U001–U012. Centralize runtime
+resolution so CLI status, GUI/control-center status, and thinking status expose
+configured, runtime-effective, and model-ready states consistently. Keep a
+remote OpenAI-compatible endpoint explicitly unverified rather than claiming a
+successful health check; do not silently switch providers. Make Ultron's
+implicit thinking choice conservative and hardware-aware while preserving
+explicit saved profiles. Serialize thinking-mode writes across processes using
+a per-file OS lock, validated atomic replacement, and symlink refusal. Update
+UI feedback to distinguish selecting a profile from having live deliberation.
+
+**Root causes addressed:** Previously mode defaults were fixed at `ultra`;
+status paths mixed persisted settings, runtime flags, and model readiness; GUI
+and CLI could show inconsistent implications; concurrent writers could race
+while rewriting TOML; temp cleanup used a glob that could follow stale entries.
+
+**Evidence:** `tests/test_ultron_remediation.py` covers hardware-aware defaults,
+readiness states, status consistency, and concurrent persistence including
+stale temp cleanup. The focused suite ran **184 tests, 39 skipped, 0 failed**
+(`tests.test_ultron_remediation`, `tests.test_ultron_automation`,
+`tests.test_cli`, `tests.test_setup_and_ai_upgrades`,
+`tests.test_reasoning_engine`, `tests.test_gui`, `tests.test_web_ui`), including separate-process contention, process-crash recovery while holding the
+lock, stale-temp cleanup, and mocked Windows `msvcrt` lock/unlock control flow.
+`python3 -m compileall -q hinata tests` and `git diff --check` passed.
+The full regression run also completed: **867 tests, 70 skipped, 0 failed**
+(`python3 -m unittest discover -s tests -q`). The suite emitted expected simulated
+component-installation and headless Playwright failure logs from tests; these
+did not fail the run. `ruff`/`mypy` are not installed and were not run.
+
+**Limitations and risks:** A child-process crash while holding the lock now verifies kernel lock release and stale-temp recovery on the current Linux host. The Windows `msvcrt` control flow is mocked in unit tests, not exercised on Windows; macOS and network-filesystem behavior also remain unverified. Hardware defaults are deterministic heuristics, not benchmark-backed quality routing. The new benchmark records detected hardware, recommended profile/thinking mode, effective session thinking mode, model identity, raw latency/throughput/JSON-validity samples, and medians. It is local-provider-only and refuses provider switching. Run and retain both reports on the target device before tuning profile mappings:
+
+```sh
+python -m hinata model hardware > hardware-snapshot.json
+python -m hinata model benchmark --iterations 5 > hardware-benchmark.json
+```
+
+No target-device results are available from this sandbox. A remote provider's status is deliberately not treated as a health probe. No production, security, real-model-quality, or cross-platform readiness claim is made. Remaining U012 work is reflected in the table.
+
+**Current candidate-tree status totals:** 64 implemented, 26 partial, 10 open. Statuses are scoped to the active uncommitted working tree and are supported by source review and the tests summarized below; they are not production claims or fixes already merged on `main`.
 
 | Finding | Status | Change, evidence, or remaining work |
 |---|---|---|
@@ -101,14 +165,14 @@ baseline audit's line numbers intentionally remain historical.
 | U002 | Implemented | Explicit autonomy and stricter direct-config policies survive startup. R/U policy tests. |
 | U003 | Implemented | Repeated on reapplies the effective preset; status exposes modifications. `assistant.py`; U controls. |
 | U004 | Implemented | Off restores only fields still equal to the applied preset; intervening edits survive. R owner-edit test. |
-| U005 | Implemented | Visible desktop on/off button and autonomy dialog added. `interface/main_window.py`; 33 actual Qt tests pass on Linux; default toggle and disabled inference are covered. |
-| U006 | Partial | Status explicitly says model readiness is not checked; legacy availability flag is still configuration-based. Live readiness remains separate. |
-| U007 | Implemented | Effective thinking enablement now includes the inference-enable flag. R/T no-LLM status checks. |
+| U005 | Implemented | Visible desktop on/off button and autonomy dialog added. `interface/main_window.py`; GUI tests pass in the focused run below. |
+| U006 | Implemented | Common runtime resolver feeds CLI, GUI and status surfaces; it distinguishes configuration, effective enablement, live Ollama readiness, and explicitly unverified remote-provider readiness. R status-consistency/readiness tests. |
+| U007 | Implemented | Effective thinking enablement now includes the runtime inference-enable flag. R/T no-LLM status checks. |
 | U008 | Implemented | Loaded `source_path` reaches persistence. R custom-config-path test. |
 | U009 | Implemented | Single-quoted values are replaced and resulting TOML/value is verified. R persistence test. |
 | U010 | Implemented | Indented mode keys are recognized; invalid/unsupported resulting TOML is rejected. R persistence test. |
-| U011 | Partial | Unique temporary + fsync + atomic replacement + concurrent-content check. No cross-process settings lock; final check/replace race remains. |
-| U012 | Open | Default-on preserved. No hardware-aware routing benchmark or adaptive quality evidence yet. |
+| U011 | Implemented | Unique temporary + fsync + atomic replacement, cross-process advisory lock, validation, and controlled stale-temp cleanup. R concurrent persistence test. OS/filesystem-specific lock and crash behavior still need platform validation. |
+| U012 | Partial | Hardware-aware defaults now select conservative quick/balanced/deep profiles, with explicit saved modes preserved. `hinata model benchmark --iterations N` now emits repeated local-model measurements, detected hardware, and both recommended and effective thinking modes; actual diverse-device and model-quality evidence still needs target hardware. Ultron preset remains enabled by default for compatibility. |
 | U013 | Implemented | Validated overrides are clamped to configured limits and passed through a shared tracker. R real zero-tool dispatch test. |
 | U014 | Implemented | Requests/titles exceeding 2000/160 characters are rejected. R scheduler validation. |
 | U015 | Implemented | Real time refreshed per claim; expiry is included in atomic SQL claim. Scheduler source review and updated probe. |

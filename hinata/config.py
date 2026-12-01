@@ -1,7 +1,8 @@
 """Validated, offline-only configuration for HINATA.
 
 Configuration is read from ``config.toml`` in the checkout, or from the path in
-``HINATA_CONFIG``. No network location other than loopback Ollama is accepted.
+``HINATA_CONFIG``. Local Ollama remains loopback-only; a compatible remote chat endpoint
+is allowed only with explicit online mode, HTTPS, domain allowlisting, and encrypted credentials.
 """
 
 from __future__ import annotations
@@ -70,6 +71,10 @@ def _require_loopback_http_url(value: Any, label: str, *, allow_empty: bool = Fa
 @dataclass(slots=True)
 class OllamaConfig:
     enabled: bool = True
+    provider: str = "ollama"  # ollama or openai_compatible
+    api_base_url: str = ""
+    api_model: str = ""
+    api_key_secret_name: str = "openai_compatible_api_key"
     host: str = "http://127.0.0.1:11434"
     model: str = "qwen2.5:0.5b-instruct-q4_K_M"
     embedding_model: str = "nomic-embed-text"
@@ -93,6 +98,16 @@ class OllamaConfig:
     auto_pull: bool = False
 
     def validate(self) -> None:
+        if self.provider not in {"ollama", "openai_compatible"}:
+            raise ConfigError("ollama.provider must be 'ollama' or 'openai_compatible'")
+        if not isinstance(self.api_base_url, str) or len(self.api_base_url) > 500 or "\x00" in self.api_base_url or self.api_base_url != self.api_base_url.strip():
+            raise ConfigError("ollama.api_base_url must be a valid bounded URL")
+        if not isinstance(self.api_model, str) or len(self.api_model) > 150 or "\x00" in self.api_model or self.api_model != self.api_model.strip():
+            raise ConfigError("ollama.api_model must be a bounded model name")
+        if self.provider == "openai_compatible" and not self.api_model:
+            raise ConfigError("ollama.api_model must name a remote model when using openai_compatible")
+        if not isinstance(self.api_key_secret_name, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{3,80}", self.api_key_secret_name):
+            raise ConfigError("ollama.api_key_secret_name must be a short secret identifier")
         _require_loopback_http_url(self.host, "ollama.host")
         _require_loopback_http_url(
             self.image_backend_url,
@@ -337,9 +352,15 @@ class AgenticConfig:
     per_tool_timeout_seconds: float = 30.0
     max_delegation_depth: int = 3
     max_parallel_readonly: int = 2
+    watch_triggers_enabled: bool = False
+    watch_poll_seconds: float = 5.0
 
     def validate(self) -> None:
         _require_bool(self.ultron_enabled, "agentic.ultron_enabled")
+        _require_bool(self.watch_triggers_enabled, "agentic.watch_triggers_enabled")
+        watch_poll = _require_finite_number(self.watch_poll_seconds, "agentic.watch_poll_seconds")
+        if not 1.0 <= watch_poll <= 300.0:
+            raise ConfigError("agentic.watch_poll_seconds must be between 1 and 300")
         valid_modes = {
             "SUGGEST_ONLY",
             "APPROVAL_EACH_STEP",
@@ -457,6 +478,28 @@ class HinataConfig:
         self.ollama.validate()
         self.speech.validate()
         self.security.validate()
+        if self.ollama.provider == "openai_compatible":
+            try:
+                parsed_api = urlsplit(self.ollama.api_base_url)
+                api_host = (parsed_api.hostname or "").lower().rstrip(".")
+                api_port = parsed_api.port
+                loopback = api_host in {"127.0.0.1", "localhost", "::1"}
+                if (parsed_api.scheme != "https" and not (parsed_api.scheme == "http" and loopback)):
+                    raise ValueError("remote model endpoint must use HTTPS (HTTP is allowed only for loopback)")
+                if not api_host or parsed_api.username or parsed_api.password or parsed_api.query or parsed_api.fragment:
+                    raise ValueError("model endpoint must not contain credentials, query, or fragment")
+                if api_port is not None and not 1 <= api_port <= 65535:
+                    raise ValueError("invalid model endpoint port")
+                if not loopback:
+                    validate_public_domain(api_host)
+                    if api_host not in self.security.allowed_online_domains:
+                        raise ValueError("model endpoint host must be listed in security.allowed_online_domains")
+            except (ValueError, TypeError) as exc:
+                raise ConfigError(f"ollama.api_base_url: {exc}") from exc
+            if self.security.strict_offline or not self.security.online_mode_enabled:
+                raise ConfigError("OpenAI-compatible inference requires explicit online mode and cannot run in strict offline mode")
+            if not self.security.encrypt_at_rest:
+                raise ConfigError("OpenAI-compatible API keys require security.encrypt_at_rest = true")
         self.agentic.validate()
         self.wake_word.validate()
         self.interface.validate()

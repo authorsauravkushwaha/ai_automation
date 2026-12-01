@@ -21,6 +21,7 @@ import platform
 import re
 import shutil
 import subprocess
+import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -267,10 +268,90 @@ class ModelRoleSelection:
     digest: str = ""
     fallback_used: bool = False
     consent_note: str = ""
+    benchmark_score: float = 0.0
+
+
+class ModelBenchmarkStore:
+    """Persists measured local model latency, throughput, JSON validity, and RAM fit."""
+
+    def __init__(self, database: Any) -> None:
+        self.database = database
+        ensure = getattr(database, "ensure_migrated", None)
+        if callable(ensure):
+            ensure()
+
+    def record(
+        self,
+        *,
+        model_name: str,
+        role: str = "chat",
+        digest: str = "",
+        cold_start_ms: float = 0.0,
+        warm_latency_ms: float = 0.0,
+        tokens_per_second: float = 0.0,
+        json_valid: bool = True,
+        estimated_ram_mb: int = 0,
+        hardware_profile: str = "",
+        notes: str = "",
+    ) -> str:
+        bench_id = uuid.uuid4().hex[:16]
+        self.database.execute(
+            """INSERT INTO model_benchmarks(
+                benchmark_id, model_name, digest, role, cold_start_ms, warm_latency_ms,
+                tokens_per_second, json_valid, estimated_ram_mb, hardware_profile, notes
+            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                bench_id,
+                model_name.strip()[:160],
+                digest.strip()[:120],
+                role.strip()[:32],
+                max(0.0, float(cold_start_ms)),
+                max(0.0, float(warm_latency_ms)),
+                max(0.0, float(tokens_per_second)),
+                int(bool(json_valid)),
+                max(0, int(estimated_ram_mb)),
+                hardware_profile.strip()[:64],
+                str(redact_value(notes))[:300],
+            ),
+        )
+        return bench_id
+
+    def latest_for_model(self, model_name: str, role: str = "") -> dict[str, Any] | None:
+        if role:
+            row = self.database.fetch_one(
+                """SELECT * FROM model_benchmarks
+                   WHERE model_name = ? AND role = ?
+                   ORDER BY created_at DESC, rowid DESC LIMIT 1""",
+                (model_name, role),
+            )
+            if row is not None:
+                return row
+        return self.database.fetch_one(
+            """SELECT * FROM model_benchmarks
+               WHERE model_name = ?
+               ORDER BY created_at DESC, rowid DESC LIMIT 1""",
+            (model_name,),
+        )
+
+    def history(self, limit: int = 25) -> list[dict[str, Any]]:
+        return self.database.fetch_all(
+            "SELECT * FROM model_benchmarks ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (max(1, min(limit, 100)),),
+        )
+
+    def score_candidate(self, model_name: str, role: str) -> float:
+        row = self.latest_for_model(model_name, role)
+        if row is None:
+            return 0.0
+        json_factor = 1.0 if int(row.get("json_valid", 0)) == 1 else 0.15
+        tps = float(row.get("tokens_per_second") or 0.0)
+        warm_ms = float(row.get("warm_latency_ms") or 1000.0)
+        latency_bonus = max(0.0, 10.0 - min(10.0, warm_ms / 500.0))
+        return round(json_factor * (tps + latency_bonus), 3)
 
 
 class ModelRouter:
-    """Deliberate role-based local model routing with explicit fallback policy."""
+    """Deliberate role-based local model routing with explicit fallback policy and benchmark ranking."""
 
     ROLES = ("chat", "planner", "coder", "reviewer", "vision", "embedding")
 
@@ -281,6 +362,7 @@ class ModelRouter:
         *,
         role_overrides: dict[str, str] | None = None,
         allow_fallback: bool = False,
+        benchmark_store: ModelBenchmarkStore | None = None,
     ) -> None:
         self.default_chat_model = default_chat_model
         self.default_embedding_model = default_embedding_model
@@ -290,6 +372,7 @@ class ModelRouter:
             if k in self.ROLES and isinstance(v, str) and v.strip()
         }
         self.allow_fallback = allow_fallback
+        self.benchmark_store = benchmark_store
 
     def model_for_role(self, role: str) -> str:
         if role in self.role_overrides:
@@ -297,6 +380,22 @@ class ModelRouter:
         if role == "embedding":
             return self.default_embedding_model
         return self.default_chat_model
+
+    def _pick_best_installed(
+        self, entries: list[tuple[str, str]], role: str
+    ) -> tuple[str, str, float]:
+        if not entries:
+            return "", "", 0.0
+        if self.benchmark_store is None:
+            return entries[0][0], entries[0][1], 0.0
+        scored = [
+            (self.benchmark_store.score_candidate(name, role), idx, name, digest)
+            for idx, (name, digest) in enumerate(entries)
+        ]
+        # Higher benchmark score wins; preserve original order on ties (e.g. all 0.0).
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        best_score, _, best_name, best_digest = scored[0]
+        return best_name, best_digest, best_score
 
     def resolve(
         self,
@@ -314,30 +413,40 @@ class ModelRouter:
                 entries.append((str(item), ""))
 
         if not wanted and entries:
+            picked_name, picked_digest, score = self._pick_best_installed(entries, role)
             return ModelRoleSelection(
                 role=role,
                 requested_model="",
-                resolved_model=entries[0][0],
-                digest=entries[0][1],
+                resolved_model=picked_name,
+                digest=picked_digest,
                 fallback_used=False,
-                consent_note="Auto-selected installed local model because config left model empty.",
+                consent_note="Auto-selected installed local model (ranked by benchmark history when available).",
+                benchmark_score=score,
             )
 
         for name, digest in entries:
             if name == wanted or (":" not in wanted and name.split(":")[0] == wanted):
-                return ModelRoleSelection(role=role, requested_model=wanted, resolved_model=name, digest=digest)
+                score = self.benchmark_store.score_candidate(name, role) if self.benchmark_store else 0.0
+                return ModelRoleSelection(
+                    role=role, requested_model=wanted, resolved_model=name, digest=digest, benchmark_score=score
+                )
             base, _, tag = wanted.partition(":")
             if tag and name.split(":")[0] == base and name.endswith(tag):
-                return ModelRoleSelection(role=role, requested_model=wanted, resolved_model=name, digest=digest)
+                score = self.benchmark_store.score_candidate(name, role) if self.benchmark_store else 0.0
+                return ModelRoleSelection(
+                    role=role, requested_model=wanted, resolved_model=name, digest=digest, benchmark_score=score
+                )
 
         if (self.allow_fallback or explicit_fallback_consent) and entries:
+            picked_name, picked_digest, score = self._pick_best_installed(entries, role)
             return ModelRoleSelection(
                 role=role,
                 requested_model=wanted,
-                resolved_model=entries[0][0],
-                digest=entries[0][1],
+                resolved_model=picked_name,
+                digest=picked_digest,
                 fallback_used=True,
-                consent_note=f"Explicit fallback policy selected installed local model '{entries[0][0]}' because '{wanted}' is absent.",
+                consent_note=f"Explicit fallback policy selected installed local model '{picked_name}' because '{wanted}' is absent.",
+                benchmark_score=score,
             )
 
         return ModelRoleSelection(
@@ -347,6 +456,22 @@ class ModelRouter:
             fallback_used=False,
             consent_note=f"Configured model '{wanted}' is not installed locally and silent fallback is disabled.",
         )
+
+    def roles_correlated(
+        self,
+        role_a: str,
+        role_b: str,
+        installed_models: list[dict[str, Any]] | list[str] | None = None,
+    ) -> bool:
+        """Return True when two roles (e.g., planner and reviewer) share the same model identity."""
+        if installed_models:
+            sel_a = self.resolve(role_a, installed_models)
+            sel_b = self.resolve(role_b, installed_models)
+            if sel_a.digest and sel_b.digest:
+                return sel_a.digest == sel_b.digest
+            if sel_a.resolved_model and sel_b.resolved_model:
+                return sel_a.resolved_model == sel_b.resolved_model
+        return self.model_for_role(role_a) == self.model_for_role(role_b)
 
 
 @dataclass(frozen=True, slots=True)

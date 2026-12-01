@@ -225,9 +225,11 @@ class WindowSettingsMixin(_MainWindowSlices):
     def change_thinking_mode(self, index: int) -> None:
         del index
         self.assistant.set_thinking_mode(self.thinking_combo.selected_mode)
-        state = "" if self.assistant.orchestrator.thinking_active else " (deliberation disabled)"
+        runtime = self.assistant.thinking_status()
+        state = (" (deliberation operational)" if runtime["enabled"] else
+                 f" (not operational: {runtime['availability']})")
         self.statusBar().showMessage(
-            f"Thinking profile set to {self.thinking_combo.selected_label}{state}", 4000
+            f"Thinking profile set to {self.thinking_combo.selected_label}{state}", 5000
         )
 
     def _load_ui_settings(self) -> None:
@@ -404,13 +406,14 @@ class WindowChromeMixin(_MainWindowSlices):
         controls.addWidget(self.thinking_combo)
         self._fit_selector_widths(self.mode_combo, self.thinking_combo)
         ultron_button = QPushButton("Ultron: on" if self.assistant.ultron_status()["enabled"] else "Ultron: off")
-        ultron_button.setToolTip("Toggle the session preset. Explicit saved thinking/autonomy choices and approval/PIN checks are preserved.")
+        ultron_button.setToolTip("Toggle the session preset. The Ultron preset and model-backed deliberation readiness are reported separately; approval/PIN checks remain active.")
         def toggle_ultron() -> None:
             active = self.assistant.ultron_status()["enabled"]
             report = self.assistant.set_ultron_mode(not active)
             ultron_button.setText("Ultron: on" if report["enabled"] else "Ultron: off")
             self.thinking_combo.setCurrentIndex(self.thinking_combo.findData(report["thinking_mode"]))
-            QMessageBox.information(self, "Ultron", f"Enabled: {report['enabled']}\nAutonomy: {report['autonomy_mode']}\nApproval/PIN checks remain active.")
+            deliberation = "operational" if report["deliberation_available"] else f"not operational ({report['model_readiness']})"
+            QMessageBox.information(self, "Ultron", f"Preset enabled: {report['enabled']}\nDeliberation: {deliberation}\nAutonomy: {report['autonomy_mode']}\nApproval/PIN checks remain active.")
         ultron_button.clicked.connect(toggle_ultron)
         controls.addWidget(ultron_button)
         self.reconnect_button = QPushButton("Reconnect")
@@ -571,12 +574,12 @@ class WindowChromeMixin(_MainWindowSlices):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self.speak_responses = dialog.speak_checkbox.isChecked()
-        self.assistant.orchestrator.llm_enabled = dialog.llm_checkbox.isChecked()
+        self.assistant.set_runtime_llm_enabled(dialog.llm_checkbox.isChecked())
         thinking_choice = dialog.thinking_settings
         self.assistant.thinking.max_seconds = thinking_choice["max_seconds"]
         self.assistant.thinking.max_model_calls = thinking_choice["max_model_calls"]
-        self.assistant.thinking.set_mode(thinking_choice["mode"])
-        self.assistant.orchestrator.thinking_enabled = bool(thinking_choice["enabled"])
+        self.assistant.set_thinking_mode(thinking_choice["mode"])
+        self.assistant.set_thinking_enabled(thinking_choice["enabled"])
         combo_index = self.thinking_combo.findData(thinking_choice["mode"])
         if combo_index >= 0:
             self.thinking_combo.setCurrentIndex(combo_index)

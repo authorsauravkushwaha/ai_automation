@@ -79,9 +79,15 @@ WORKERS = MappingProxyType({
                 "run_linter",
                 "run_type_checker",
                 "build_project",
+                "iterate_project",
+                "package_project",
                 "write_code",
             }
         ),
+    ),
+    "testing": Worker(
+        "testing",
+        frozenset({"polyglot_verify", "verify_release"}),
     ),
     "memory": Worker(
         "memory",
@@ -160,6 +166,7 @@ WORKERS = MappingProxyType({
                 "code_review",
                 "dependency_audit",
                 "dev_run_tests",
+                "deploy_project",
             }
         ),
     ),

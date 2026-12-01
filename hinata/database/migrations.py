@@ -518,6 +518,191 @@ def _m008_schedule_attempts(conn: sqlite3.Connection) -> None:
     )""")
 
 
+def _m009_agent_runtime_v2(conn: sqlite3.Connection) -> None:
+    """Migration 9: HINATA Agent Runtime 2.0 tables and durable execution columns."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS agent_assignment_iterations (
+            iteration_id TEXT PRIMARY KEY,
+            root_task_id TEXT NOT NULL,
+            child_task_id TEXT NOT NULL,
+            agent_id TEXT NOT NULL,
+            iteration INTEGER NOT NULL,
+            phase TEXT NOT NULL DEFAULT 'PREFLIGHT',
+            status TEXT NOT NULL,
+            context_json TEXT NOT NULL DEFAULT '{}',
+            observation_json TEXT NOT NULL DEFAULT '{}',
+            diagnosis_json TEXT NOT NULL DEFAULT '{}',
+            usage_json TEXT NOT NULL DEFAULT '{}',
+            summary TEXT NOT NULL DEFAULT '',
+            proposed_actions_json TEXT NOT NULL DEFAULT '[]',
+            evidence_json TEXT NOT NULL DEFAULT '[]',
+            error_code TEXT NOT NULL DEFAULT '',
+            duration_ms REAL NOT NULL DEFAULT 0.0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_agent_iterations_task
+            ON agent_assignment_iterations(root_task_id, child_task_id, iteration);
+
+        CREATE TABLE IF NOT EXISTS task_dependency_waits (
+            wait_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+            depends_on_task_id TEXT NOT NULL DEFAULT '',
+            depends_on_step_id TEXT NOT NULL DEFAULT '',
+            condition_type TEXT NOT NULL DEFAULT 'task_succeeded',
+            state TEXT NOT NULL DEFAULT 'WAITING',
+            resolved_at TEXT NOT NULL DEFAULT '',
+            details_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_task_waits_target
+            ON task_dependency_waits(task_id, state);
+        CREATE INDEX IF NOT EXISTS idx_task_waits_upstream
+            ON task_dependency_waits(depends_on_task_id, state);
+
+        CREATE TABLE IF NOT EXISTS task_compensations (
+            compensation_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+            ordinal INTEGER NOT NULL,
+            step_id TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            compensation_tool TEXT NOT NULL DEFAULT '',
+            preimage_json TEXT NOT NULL DEFAULT '{}',
+            postimage_json TEXT NOT NULL DEFAULT '{}',
+            state TEXT NOT NULL DEFAULT 'RECORDED',
+            detail TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE(task_id, ordinal)
+        );
+        CREATE INDEX IF NOT EXISTS idx_task_compensations_task
+            ON task_compensations(task_id, ordinal DESC);
+
+        CREATE TABLE IF NOT EXISTS clarification_sessions (
+            session_id TEXT PRIMARY KEY,
+            user_request TEXT NOT NULL,
+            autonomy_mode TEXT NOT NULL DEFAULT 'APPROVED_PLAN',
+            ambiguities_json TEXT NOT NULL DEFAULT '[]',
+            questions_json TEXT NOT NULL DEFAULT '[]',
+            answers_json TEXT NOT NULL DEFAULT '{}',
+            resolved_request TEXT NOT NULL DEFAULT '',
+            contract_json TEXT NOT NULL DEFAULT '{}',
+            state TEXT NOT NULL DEFAULT 'AWAITING_USER',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS model_benchmarks (
+            benchmark_id TEXT PRIMARY KEY,
+            model_name TEXT NOT NULL,
+            digest TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT 'chat',
+            cold_start_ms REAL NOT NULL DEFAULT 0.0,
+            warm_latency_ms REAL NOT NULL DEFAULT 0.0,
+            tokens_per_second REAL NOT NULL DEFAULT 0.0,
+            json_valid INTEGER NOT NULL DEFAULT 1,
+            estimated_ram_mb INTEGER NOT NULL DEFAULT 0,
+            hardware_profile TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_model_benchmarks_model
+            ON model_benchmarks(model_name, role, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS project_releases (
+            release_id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES project_records(project_id) ON DELETE CASCADE,
+            version TEXT NOT NULL,
+            archive_path TEXT NOT NULL,
+            archive_sha256 TEXT NOT NULL,
+            manifest_json TEXT NOT NULL DEFAULT '{}',
+            sbom_path TEXT NOT NULL DEFAULT '',
+            manifest_path TEXT NOT NULL DEFAULT '',
+            verified INTEGER NOT NULL DEFAULT 0,
+            signature_scheme TEXT NOT NULL,
+            signature TEXT NOT NULL,
+            deploy_target TEXT NOT NULL DEFAULT '',
+            deploy_status TEXT NOT NULL DEFAULT 'NOT_DEPLOYED',
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_project_releases_project
+            ON project_releases(project_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS audit_checkpoints (
+            checkpoint_id TEXT PRIMARY KEY,
+            tip_sequence INTEGER NOT NULL,
+            tip_hash TEXT NOT NULL,
+            event_count INTEGER NOT NULL,
+            signature_scheme TEXT NOT NULL,
+            signature TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS watch_triggers (
+            trigger_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            watch_path TEXT NOT NULL,
+            request_text TEXT NOT NULL,
+            autonomy_mode TEXT NOT NULL DEFAULT 'SUGGEST_ONLY',
+            cooldown_seconds INTEGER NOT NULL DEFAULT 60,
+            max_fires INTEGER NOT NULL DEFAULT 10,
+            fire_count INTEGER NOT NULL DEFAULT 0,
+            last_digest TEXT NOT NULL DEFAULT '',
+            last_fired_epoch REAL NOT NULL DEFAULT 0.0,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        """
+    )
+    if _table_exists(conn, "agent_assignment_iterations"):
+        iteration_cols = _columns(conn, "agent_assignment_iterations")
+        for col, spec in (
+            ("summary", "TEXT NOT NULL DEFAULT ''"),
+            ("proposed_actions_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("evidence_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("error_code", "TEXT NOT NULL DEFAULT ''"),
+            ("duration_ms", "REAL NOT NULL DEFAULT 0.0"),
+        ):
+            if col not in iteration_cols:
+                conn.execute(f"ALTER TABLE agent_assignment_iterations ADD COLUMN {col} {spec}")
+
+    if _table_exists(conn, "project_records"):
+        proj_cols = _columns(conn, "project_records")
+        for col, spec in (
+            ("template", "TEXT NOT NULL DEFAULT 'unknown'"),
+            ("state", "TEXT NOT NULL DEFAULT 'DISCOVERING'"),
+            ("last_test_status", "TEXT NOT NULL DEFAULT 'untested'"),
+            ("architecture_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("dependencies_json", "TEXT NOT NULL DEFAULT '[]'"),
+            ("acceptance_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ):
+            if col not in proj_cols:
+                conn.execute(f"ALTER TABLE project_records ADD COLUMN {col} {spec}")
+
+    if _table_exists(conn, "project_releases"):
+        release_cols = _columns(conn, "project_releases")
+        for col, spec in (
+            ("manifest_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("sbom_path", "TEXT NOT NULL DEFAULT ''"),
+            ("manifest_path", "TEXT NOT NULL DEFAULT ''"),
+            ("verified", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if col not in release_cols:
+                conn.execute(f"ALTER TABLE project_releases ADD COLUMN {col} {spec}")
+
+    if _table_exists(conn, "scheduled_tasks"):
+        sched_cols = _columns(conn, "scheduled_tasks")
+        for col, spec in (
+            ("cooldown_seconds", "INTEGER NOT NULL DEFAULT 0"),
+            ("last_finished_epoch", "REAL NOT NULL DEFAULT 0.0"),
+            ("lease_owner", "TEXT NOT NULL DEFAULT ''"),
+            ("lease_expires_epoch", "REAL NOT NULL DEFAULT 0.0"),
+        ):
+            if col not in sched_cols:
+                conn.execute(f"ALTER TABLE scheduled_tasks ADD COLUMN {col} {spec}")
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "001_baseline_core", _m001_baseline_core),
     Migration(2, "002_tasks_and_knowledge", _m002_tasks_and_knowledge),
@@ -527,6 +712,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(6, "006_agent_reports_and_project_records", _m006_agent_reports_and_project_records),
     Migration(7, "007_resumable_plan_conditions", _m007_resumable_plan_conditions),
     Migration(8, "008_schedule_attempts", _m008_schedule_attempts),
+    Migration(9, "009_agent_runtime_v2", _m009_agent_runtime_v2),
 )
 
 LATEST_SCHEMA_VERSION = MIGRATIONS[-1].version

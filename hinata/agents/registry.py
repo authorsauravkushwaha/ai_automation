@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from hinata.core.errors import CancellationToken, ClassifiedError, ErrorCategory
+from hinata.core.errors import BudgetTracker, CancellationToken, ClassifiedError, ErrorCategory, TaskBudget
 from hinata.core.tool_registry import DEFAULT_MANIFESTS
 from hinata.core.types import ActionRequest, ActionResult
 from hinata.database.database import Database
@@ -36,6 +36,7 @@ MESSAGE_TYPES = frozenset(
         "clarification",
         "progress",
         "result",
+        "report",
         "evidence",
         "failure",
         "cancellation",
@@ -63,6 +64,7 @@ class AgentManifest:
     writable_memory_namespaces: frozenset[str]
     max_model_calls: int = 3
     max_tool_calls: int = 6
+    max_iterations: int = 3
     timeout_seconds: float = 45.0
     max_concurrency: int = 1
     can_propose_side_effects: bool = False
@@ -85,6 +87,7 @@ class AgentManifest:
             or self.max_concurrency < 1
             or self.max_model_calls < 0
             or self.max_tool_calls < 0
+            or self.max_iterations < 1
         ):
             raise ValueError(f"Invalid resource bounds on {self.agent_id}")
         if not isinstance(self.input_schema, dict) or not isinstance(self.output_schema, dict):
@@ -177,6 +180,18 @@ class SubtaskReport:
     usage: dict[str, Any] = field(default_factory=dict)
     tool_usage: dict[str, Any] = field(default_factory=dict)
     review_required: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return redact_value({
+            "agent_id": self.agent_id, "child_task_id": self.child_task_id,
+            "success": self.success, "summary": self.summary,
+            "structured_data": self.structured_data, "evidence": self.evidence,
+            "proposed_actions": [asdict(action) for action in self.proposed_actions],
+            "model_identity": self.model_identity, "duration_ms": self.duration_ms,
+            "error_code": self.error_code, "status": self.status,
+            "limitations": self.limitations, "usage": self.usage,
+            "tool_usage": self.tool_usage, "review_required": self.review_required,
+        })
 
 
 class ResourceLockManager:
@@ -301,6 +316,10 @@ def default_agent_manifests() -> tuple[AgentManifest, ...]:
                     "run_linter",
                     "run_type_checker",
                     "build_project",
+                    "iterate_project",
+                    "package_project",
+                    "polyglot_verify",
+                    "verify_release",
                     "write_code",
                 }
             ),
@@ -311,9 +330,38 @@ def default_agent_manifests() -> tuple[AgentManifest, ...]:
             requires_independent_review=True,
         ),
         AgentManifest(
+            agent_id="testing",
+            display_name="Testing & Verification Agent",
+            version="2.0",
+            role="quality_assurance",
+            scope_description="Runs isolated sandbox test suites, linters, type checks, polyglot structural checks, and release verifications.",
+            system_prompt="Run isolated tests and polyglot structural checks; report exact failing assertions and never fabricate test runs.",
+            model_role="reviewer",
+            allowed_tools=frozenset(
+                {
+                    "run_project_tests",
+                    "dev_run_tests",
+                    "run_linter",
+                    "run_type_checker",
+                    "polyglot_verify",
+                    "verify_release",
+                    "code_inspect",
+                    "inspect_repository_imports",
+                    "workspace_list",
+                    "workspace_read",
+                    "workspace_search",
+                    "read_text_file",
+                    "compare_files",
+                }
+            ),
+            max_risk_tier="medium",
+            readable_memory_namespaces=frozenset({"project", "episodes"}),
+            writable_memory_namespaces=frozenset(),
+        ),
+        AgentManifest(
             agent_id="reviewer",
             display_name="Reviewer & QA Agent",
-            version="1.1",
+            version="1.2",
             role="verification",
             scope_description="Performs independent read-only checks on plans, code patches, test outputs, and objective postconditions.",
             system_prompt="Verify postconditions and diffs skeptically using read-only evidence; reject unsupported claims.",
@@ -329,6 +377,8 @@ def default_agent_manifests() -> tuple[AgentManifest, ...]:
                     "workspace_diff",
                     "workspace_symbol_index",
                     "run_linter",
+                    "polyglot_verify",
+                    "verify_release",
                 }
             ),
             max_risk_tier="low",
@@ -392,6 +442,7 @@ def default_agent_manifests() -> tuple[AgentManifest, ...]:
                     "write_clipboard",
                     "capture_screen",
                     "power_control",
+                    "deploy_project",
                 }
             ),
             max_risk_tier="high",
@@ -461,6 +512,7 @@ class AgentRegistry:
         max_parallel_readonly: int = 2,
     ) -> None:
         self.database = database
+        self.traces: Any | None = None
         # Agent reports are a durable runtime contract.  Upgrade an existing
         # database in place; never assume the composition root was the first
         # component to open this store.
@@ -500,6 +552,43 @@ class AgentRegistry:
     def health_snapshot(self) -> dict[str, dict[str, Any]]:
         with self._health_lock:
             return {k: dict(v) for k, v in sorted(self._health.items())}
+
+    def validate_action_scope(self, agent_id: str, action: ActionRequest) -> None:
+        manifest = self.get(agent_id)
+        if action.tool not in manifest.allowed_tools:
+            raise ClassifiedError(
+                ErrorCategory.PERMISSION, "ERR_AGENT_TOOL_SCOPE",
+                f"Specialist '{agent_id}' is not permitted to invoke tool '{action.tool}'",
+            )
+        risk = _TOOL_RISK.get(action.tool, "high")
+        if _RISK_ORDER.get(risk, 3) > _RISK_ORDER.get(manifest.max_risk_tier, 0):
+            raise ClassifiedError(
+                ErrorCategory.PERMISSION, "ERR_AGENT_RISK_CEILING",
+                f"Specialist '{agent_id}' risk ceiling '{manifest.max_risk_tier}' cannot invoke '{action.tool}' ({risk})",
+            )
+        if action.tool in {"iterate_project", "package_project", "deploy_project", "write_text_file", "workspace_apply_patch"} and not manifest.can_propose_side_effects:
+            raise ClassifiedError(
+                ErrorCategory.PERMISSION, "ERR_AGENT_SIDE_EFFECT_SCOPE",
+                f"Specialist '{agent_id}' cannot propose side-effecting tool '{action.tool}'",
+            )
+
+    def send_message(
+        self,
+        *,
+        task_id: str,
+        from_agent: str,
+        to_agent: str,
+        message_type: str,
+        payload: dict[str, Any],
+        child_task_id: str = "",
+        run_id: str = "",
+    ) -> None:
+        message = AgentMessage.build(
+            sender_id=from_agent, recipient_id=to_agent, root_task_id=task_id,
+            child_task_id=child_task_id, message_type=message_type, payload=payload,
+            run_id=run_id,
+        )
+        self.record_message(message)
 
     def record_message(self, message: AgentMessage) -> None:
         message.validate()
@@ -908,3 +997,406 @@ class AgentRegistry:
             "verified_count": len(verified),
             "total_checks": len(reviewer_checks),
         }
+
+    def record_iteration(
+        self,
+        *,
+        task_id: str,
+        child_task_id: str,
+        agent_id: str,
+        iteration: int,
+        status: str,
+        summary: str,
+        observations: list[dict[str, Any]],
+        proposed_actions: list[dict[str, Any]],
+        evidence: list[str],
+        error_code: str = "",
+        duration_ms: float = 0.0,
+        context: dict[str, Any] | None = None,
+    ) -> None:
+        self.database.execute(
+            """INSERT INTO agent_assignment_iterations(
+                iteration_id, root_task_id, child_task_id, agent_id, iteration,
+                status, context_json, summary, observation_json, diagnosis_json,
+                proposed_actions_json, evidence_json, error_code, duration_ms
+            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                uuid.uuid4().hex[:16],
+                task_id,
+                child_task_id,
+                agent_id,
+                int(iteration),
+                status[:40],
+                json.dumps(redact_value(context or {"agent_id": agent_id, "iteration": iteration}), ensure_ascii=False)[:2000],
+                redact_value(summary)[:900],
+                json.dumps(redact_value(observations[-12:]), ensure_ascii=False)[:10000],
+                json.dumps({"summary": redact_value(summary), "error_code": error_code[:64]}, ensure_ascii=False)[:2000],
+                json.dumps(redact_value(proposed_actions[:8]), ensure_ascii=False)[:6000],
+                json.dumps(redact_value(evidence[:12]), ensure_ascii=False)[:4000],
+                error_code[:64],
+                round(float(duration_ms), 2),
+            ),
+        )
+
+    def iterations_for_task(self, task_id: str) -> list[dict[str, Any]]:
+        rows = self.database.fetch_all(
+            "SELECT * FROM agent_assignment_iterations WHERE root_task_id = ? ORDER BY rowid ASC",
+            (task_id,),
+        )
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            for col in ("observation_json", "proposed_actions_json", "evidence_json"):
+                try:
+                    item[col.removesuffix("_json")] = json.loads(item.get(col) or "[]")
+                except json.JSONDecodeError:
+                    item[col.removesuffix("_json")] = []
+            out.append(redact_value(item))
+        return out
+
+    def delegate_iterative_subtask(
+        self,
+        *,
+        agent_id: str,
+        root_task_id: str,
+        objective: str,
+        authorized_runner: Callable[[ActionRequest, str], ActionResult],
+        parent_agent_id: str = "orchestrator",
+        parent_budget: BudgetTracker | None = None,
+        max_iterations: int | None = None,
+        memories: list[dict[str, Any]] | None = None,
+        seed_observations: list[dict[str, Any]] | None = None,
+        reviewer_callback: Callable[[list[ActionRequest], list[dict[str, Any]]], list[dict[str, Any]]] | None = None,
+        resource_key: str = "",
+        delegation_depth: int = 1,
+        ancestor_agents: tuple[str, ...] = ("orchestrator",),
+        run_id: str = "",
+        cancel_token: CancellationToken | None = None,
+    ) -> SubtaskReport:
+        """Execute a bounded multi-iteration specialist work loop with persisted state and reviewer handoff."""
+        manifest = self.get(agent_id)
+        if delegation_depth > self.max_delegation_depth:
+            raise ClassifiedError(
+                ErrorCategory.DELEGATION_CYCLE,
+                "ERR_DELEGATION_DEPTH",
+                f"Delegation depth {delegation_depth} exceeds max {self.max_delegation_depth}",
+            )
+        if agent_id in ancestor_agents:
+            raise ClassifiedError(
+                ErrorCategory.DELEGATION_CYCLE,
+                "ERR_DELEGATION_CYCLE",
+                f"Delegation cycle detected: {' -> '.join((*ancestor_agents, agent_id))}",
+            )
+        if self.executor is None or not hasattr(self.executor, "plan_iteration"):
+            raise ClassifiedError(
+                ErrorCategory.MODEL_UNAVAILABLE,
+                "ERR_EXECUTOR_MISSING",
+                f"Iterative executor is not configured for specialist '{agent_id}'",
+            )
+
+        child_id = f"{root_task_id}:{agent_id}:iter:{uuid.uuid4().hex[:8]}"
+        iter_cap = max(1, min(int(max_iterations or manifest.max_iterations), int(manifest.max_iterations)))
+        budget = (
+            parent_budget.create_child(
+                max_iterations=iter_cap,
+                max_model_calls=max(iter_cap, manifest.max_model_calls),
+                max_tool_calls=manifest.max_tool_calls,
+                max_duration_seconds=manifest.timeout_seconds,
+            )
+            if parent_budget is not None
+            else BudgetTracker(
+                TaskBudget(
+                    max_iterations=iter_cap,
+                    max_model_calls=max(iter_cap, manifest.max_model_calls),
+                    max_tool_calls=manifest.max_tool_calls,
+                    max_duration_seconds=manifest.timeout_seconds,
+                )
+            )
+        )
+
+        started = time.monotonic()
+        with self._health_lock:
+            active_now = int(self._health[agent_id]["active_tasks"])
+            if active_now >= manifest.max_concurrency:
+                raise ClassifiedError(
+                    ErrorCategory.RESOURCE_CONTENTION,
+                    "ERR_AGENT_CONCURRENCY",
+                    f"Agent '{agent_id}' is already at max concurrency ({manifest.max_concurrency})",
+                )
+            self._health[agent_id]["active_tasks"] += 1
+            self._health[agent_id]["state"] = "running"
+
+        if resource_key and not self.locks.acquire(resource_key, child_id):
+            with self._health_lock:
+                self._health[agent_id]["active_tasks"] = max(0, self._health[agent_id]["active_tasks"] - 1)
+                self._health[agent_id]["state"] = "idle"
+            raise ClassifiedError(
+                ErrorCategory.RESOURCE_CONTENTION,
+                "ERR_RESOURCE_LOCKED",
+                f"Resource '{resource_key}' is locked by '{self.locks.holder(resource_key)}'",
+            )
+
+        observations: list[dict[str, Any]] = list(seed_observations or [])
+        reviewer_feedback: list[dict[str, Any]] = []
+        executed_actions: list[ActionRequest] = []
+        executed_evidence: list[dict[str, Any]] = []
+        collected_evidence: list[str] = []
+        limitations: list[str] = []
+        failed_action_keys: set[str] = set()
+        total_model_calls = 0
+        total_tool_calls = 0
+        final_status = "FAILED"
+        final_summary = ""
+        error_code = ""
+        model_identity = ""
+        review_consensus: dict[str, Any] = {}
+
+        try:
+            self.send_message(
+                task_id=root_task_id,
+                from_agent=parent_agent_id,
+                to_agent=agent_id,
+                message_type="task_assignment",
+                payload={"child_task_id": child_id, "objective": objective, "mode": "iterative", "max_iterations": iter_cap},
+            )
+            for iteration in range(1, iter_cap + 1):
+                if cancel_token is not None:
+                    cancel_token.check()
+                budget.record_iteration()
+                budget.record_model_call()
+                total_model_calls += 1
+
+                decision = self.executor.plan_iteration(
+                    manifest=manifest,
+                    objective=objective,
+                    iteration=iteration,
+                    max_iterations=iter_cap,
+                    observations=observations,
+                    reviewer_feedback=reviewer_feedback,
+                    memories=memories,
+                    remaining_tool_calls=max(0, manifest.max_tool_calls - total_tool_calls),
+                    cancel_token=cancel_token,
+                )
+                model_identity = decision.model_identity or model_identity
+                collected_evidence.extend(decision.evidence)
+                limitations = list(decision.limitations)
+
+                if decision.status in {"BLOCKED", "NEEDS_CLARIFICATION", "FAILED"}:
+                    final_status = decision.status
+                    final_summary = decision.summary
+                    error_code = decision.error_code or f"ERR_AGENT_{decision.status}"
+                    self.record_iteration(
+                        task_id=root_task_id,
+                        child_task_id=child_id,
+                        agent_id=agent_id,
+                        iteration=iteration,
+                        status=decision.status,
+                        summary=decision.summary,
+                        observations=observations,
+                        proposed_actions=[],
+                        evidence=decision.evidence,
+                        error_code=error_code,
+                        duration_ms=decision.duration_ms,
+                    )
+                    break
+
+                if decision.status == "COMPLETE":
+                    final_status = "COMPLETED"
+                    final_summary = decision.summary
+                    if reviewer_callback is not None and executed_actions:
+                        self.send_message(
+                            task_id=root_task_id,
+                            from_agent=agent_id,
+                            to_agent="reviewer",
+                            message_type="review",
+                            payload={"child_task_id": child_id, "iteration": iteration, "executed_count": len(executed_actions)},
+                        )
+                        checks = reviewer_callback(executed_actions, executed_evidence)
+                        contradictions = [c for c in checks if c.get("status") == "contradicted"]
+                        if contradictions and iteration < iter_cap:
+                            reviewer_feedback.extend(contradictions)
+                            observations.append(
+                                {
+                                    "iteration": iteration,
+                                    "kind": "reviewer_rejection",
+                                    "contradictions": contradictions,
+                                }
+                            )
+                            self.record_iteration(
+                                task_id=root_task_id,
+                                child_task_id=child_id,
+                                agent_id=agent_id,
+                                iteration=iteration,
+                                status="REVIEW_REJECTED",
+                                summary=f"Reviewer contradicted {len(contradictions)} postcondition(s); continuing repair.",
+                                observations=observations,
+                                proposed_actions=[],
+                                evidence=decision.evidence,
+                                error_code="ERR_REVIEW_CONTRADICTED",
+                                duration_ms=decision.duration_ms,
+                            )
+                            continue
+                        provisional = SubtaskReport(
+                            agent_id=agent_id,
+                            child_task_id=child_id,
+                            success=True,
+                            summary=final_summary,
+                        )
+                        review_consensus = self.resolve_review_consensus(provisional, checks)
+                        if not review_consensus.get("accepted") and contradictions:
+                            final_status = "FAILED"
+                            error_code = "ERR_REVIEW_CONTRADICTED"
+                            final_summary = (
+                                f"Reviewer rejected specialist completion: {contradictions[0].get('detail', '')}"
+                            )[:600]
+                    self.record_iteration(
+                        task_id=root_task_id,
+                        child_task_id=child_id,
+                        agent_id=agent_id,
+                        iteration=iteration,
+                        status=final_status,
+                        summary=final_summary,
+                        observations=observations,
+                        proposed_actions=[],
+                        evidence=decision.evidence,
+                        error_code=error_code,
+                        duration_ms=decision.duration_ms,
+                    )
+                    break
+
+                # PROPOSE_ACTIONS: validate and execute through central orchestrator callback
+                iter_obs: list[dict[str, Any]] = []
+                any_action_failed = False
+                for prop in decision.proposed_actions:
+                    if cancel_token is not None:
+                        cancel_token.check()
+                    req = ActionRequest(tool=str(prop["tool"]), arguments=dict(prop.get("arguments", {})))
+                    self.validate_action_scope(agent_id, req)
+                    sig = f"{req.tool}:{json.dumps(req.arguments, sort_keys=True, default=str)}"
+                    if sig in failed_action_keys:
+                        any_action_failed = True
+                        obs_item = {
+                            "iteration": iteration,
+                            "tool": req.tool,
+                            "ok": False,
+                            "summary": "Blocked duplicate retry of identical failed tool call; diagnose and change approach.",
+                        }
+                        observations.append(obs_item)
+                        iter_obs.append(obs_item)
+                        continue
+                    budget.record_tool_call()
+                    total_tool_calls += 1
+                    res = authorized_runner(req, agent_id)
+                    executed_actions.append(req)
+                    executed_evidence.append(dict(res.data))
+                    obs_item = {
+                        "iteration": iteration,
+                        "tool": req.tool,
+                        "arguments": redact_value(req.arguments),
+                        "ok": res.ok,
+                        "summary": redact_value(res.summary)[:500],
+                        "data": redact_value(res.data),
+                    }
+                    observations.append(obs_item)
+                    iter_obs.append(obs_item)
+                    if res.ok:
+                        collected_evidence.append(f"[iter {iteration}] {req.tool}: {res.summary[:220]}")
+                    else:
+                        any_action_failed = True
+                        failed_action_keys.add(sig)
+                        error_code = str(res.data.get("error_code", "ERR_TOOL_FAILED"))
+                        break
+
+                self.record_iteration(
+                    task_id=root_task_id,
+                    child_task_id=child_id,
+                    agent_id=agent_id,
+                    iteration=iteration,
+                    status="ACTION_FAILED" if any_action_failed else "ACTIONS_EXECUTED",
+                    summary=decision.summary,
+                    observations=iter_obs,
+                    proposed_actions=decision.proposed_actions,
+                    evidence=decision.evidence,
+                    error_code=error_code if any_action_failed else "",
+                    duration_ms=decision.duration_ms,
+                )
+                if iteration == iter_cap:
+                    if not any_action_failed and executed_actions:
+                        final_status = "COMPLETED"
+                        final_summary = decision.summary
+                        error_code = ""
+                        if reviewer_callback is not None:
+                            checks = reviewer_callback(executed_actions, executed_evidence)
+                            provisional = SubtaskReport(
+                                agent_id=agent_id,
+                                child_task_id=child_id,
+                                success=True,
+                                summary=final_summary,
+                            )
+                            review_consensus = self.resolve_review_consensus(provisional, checks)
+                            if review_consensus.get("contradictions"):
+                                final_status = "FAILED"
+                                error_code = "ERR_REVIEW_CONTRADICTED"
+                                final_summary = "Reviewer contradicted final iteration output."
+                    else:
+                        final_status = "FAILED"
+                        final_summary = decision.summary or "Specialist exhausted iteration cap before recovery."
+                        error_code = error_code or "ERR_ITERATION_CAP"
+
+            duration_ms = (time.monotonic() - started) * 1000.0
+            succeeded = final_status == "COMPLETED"
+            report = SubtaskReport(
+                agent_id=agent_id,
+                child_task_id=child_id,
+                success=succeeded,
+                summary=final_summary or f"{manifest.display_name} finished with status {final_status}",
+                structured_data={
+                    "mode": "iterative",
+                    "iterations_executed": len(self.iterations_for_task(root_task_id)),
+                    "observations": observations[-10:],
+                    "review_consensus": review_consensus,
+                },
+                evidence=collected_evidence[-16:],
+                proposed_actions=[],
+                model_identity=model_identity,
+                duration_ms=round(duration_ms, 2),
+                error_code="" if succeeded else (error_code or f"ERR_AGENT_{final_status}"),
+                status=final_status,
+                limitations=limitations,
+                usage={"model_calls": total_model_calls, "tool_calls": total_tool_calls},
+                tool_usage={"executed": total_tool_calls, "max_allowed": manifest.max_tool_calls},
+                review_required=manifest.requires_independent_review,
+            )
+            self.record_report(root_task_id, report)
+            self.send_message(
+                task_id=root_task_id,
+                from_agent=agent_id,
+                to_agent=parent_agent_id,
+                message_type="report",
+                payload=report.to_dict(),
+            )
+            if self.traces and run_id:
+                self.traces.record_event(
+                    run_id=run_id,
+                    task_id=root_task_id,
+                    step_id=child_id,
+                    agent_id=agent_id,
+                    event_type="iterative_subtask_completed" if succeeded else "iterative_subtask_failed",
+                    status="COMPLETED" if succeeded else "FAILED",
+                    duration_ms=duration_ms,
+                    model_identity=model_identity,
+                    error_code=report.error_code,
+                    payload={"summary": report.summary, "usage": report.usage},
+                )
+            with self._health_lock:
+                key = "completed_tasks" if succeeded else "failed_tasks"
+                self._health[agent_id][key] += 1
+            return report
+        finally:
+            if resource_key:
+                self.locks.release(resource_key, child_id)
+            with self._health_lock:
+                h = self._health[agent_id]
+                h["active_tasks"] = max(0, h["active_tasks"] - 1)
+                h["state"] = "idle" if h["active_tasks"] == 0 else "running"
+                h["last_heartbeat_epoch"] = round(time.time(), 3)

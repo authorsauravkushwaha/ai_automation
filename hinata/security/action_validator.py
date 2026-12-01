@@ -406,6 +406,51 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "code_review": {"required": [], "properties": {"path": ("string", 0, 512), "workspace": ("string", 0, 512)}},
     "dependency_audit": {"required": [], "properties": {"workspace": ("string", 0, 512)}},
     "dev_run_tests": {"required": [], "properties": {"workspace": ("string", 0, 512), "target": ("string", 0, 256)}},
+    # ── Agent Runtime 2.0 Project Factory & Verification
+    "iterate_project": {
+        "required": ["path"],
+        "properties": {
+            "path": ("string", 1, 1024),
+            "goal": ("string", 0, 800),
+            "max_rounds": ("integer", 1, 5),
+            "allow_dirty": ("boolean",),
+        },
+    },
+    "package_project": {
+        "required": ["path"],
+        "properties": {
+            "path": ("string", 1, 1024),
+            "version": ("string", 1, 40),
+            "output_dir": ("string", 0, 1024),
+            "require_verified": ("boolean",),
+        },
+    },
+    "verify_release": {
+        "required": ["manifest_path"],
+        "properties": {
+            "manifest_path": ("string", 1, 1024),
+            "trusted_public_key": ("string", 1, 128),
+        },
+    },
+    "polyglot_verify": {
+        "required": ["path"],
+        "properties": {
+            "path": ("string", 1, 1024),
+        },
+    },
+    "deploy_project": {
+        "required": ["manifest_path"],
+        "properties": {
+            "manifest_path": ("string", 1, 1024),
+            "staging_dir": ("string", 1, 1024),
+            "ssh_host": ("string", 1, 253),
+            "ssh_user": ("string", 1, 64),
+            "remote_dir": ("string", 1, 500),
+            "known_hosts_path": ("string", 1, 1024),
+            "ssh_port": ("integer", 1, 65535),
+            "health_check_url": ("string", 8, 2048),
+        },
+    },
 }
 
 
@@ -458,6 +503,16 @@ class ActionValidator:
             raise ValidationError("value is only valid when volume action is 'set'")
         if tool == "remember_preference" and not re.fullmatch(r"[\w .-]+", clean["key"]):
             raise ValidationError("Preference keys may contain letters, digits, space, ., _, or -")
+        if tool == "deploy_project":
+            ssh_fields = {"ssh_host", "ssh_user", "remote_dir", "known_hosts_path"}
+            provided = ssh_fields.intersection(clean)
+            local_target = "staging_dir" in clean
+            if provided and (provided != ssh_fields or local_target):
+                raise ValidationError("Choose either a local staging_dir or all SSH fields; do not mix targets")
+            if provided and "health_check_url" not in clean:
+                raise ValidationError("SSH deployment requires an explicit health_check_url for post-activation verification")
+            if not provided and (local_target is False or "health_check_url" in clean):
+                raise ValidationError("deploy_project requires staging_dir or a complete pinned-SSH target")
         return ActionRequest(tool=tool, arguments=clean)
 
     def tool_descriptions(self) -> dict[str, dict[str, Any]]:

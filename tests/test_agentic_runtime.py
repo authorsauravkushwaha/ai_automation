@@ -191,6 +191,26 @@ class ReliabilityAndObservabilityTests(unittest.TestCase):
         )
         self.assertEqual([r["status"] for r in third_tick], ["completed"])
 
+    def test_unknown_schedule_outcome_has_evidence_reconciliation_without_replay(self) -> None:
+        sched = TaskScheduler(self.assistant.database)
+        schedule_id = sched.schedule(title="Uncertain", request_text="system info", run_at_epoch=1.0)
+        calls = []
+        result = sched.tick(
+            lambda row: calls.append(row["schedule_id"]) or {"status": "unknown_outcome"},
+            now_epoch=2.0,
+        )
+        self.assertEqual(result[0]["status"], "unknown_outcome")
+        with self.assertRaises(ValueError):
+            sched.reconcile_unknown_attempt(schedule_id, outcome="not_applied", evidence="too short")
+        resolved = sched.reconcile_unknown_attempt(
+            schedule_id, outcome="not_applied",
+            evidence="Operator checked the target and confirmed no matching effect exists.",
+        )
+        self.assertEqual(resolved["status"], "reconciled_not_applied")
+        self.assertFalse(resolved["replay_performed"])
+        self.assertEqual(sched.tick(lambda row: calls.append("replayed") or {"status": "completed"}, now_epoch=99.0), [])
+        self.assertEqual(len(calls), 1)
+
 
 class ModelRouterPlannerAndMultiAgentTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -200,6 +220,18 @@ class ModelRouterPlannerAndMultiAgentTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.assistant.close()
         self.tmp.cleanup()
+
+    def test_ssh_deployment_schema_requires_health_check_url(self) -> None:
+        target = {
+            "manifest_path": "release.json", "ssh_host": "staging.example.com",
+            "ssh_user": "deploy", "remote_dir": "/srv/app", "known_hosts_path": "known_hosts",
+        }
+        with self.assertRaisesRegex(ValueError, "health_check_url"):
+            ActionValidator().validate("deploy_project", target)
+        validated = ActionValidator().validate(
+            "deploy_project", {**target, "health_check_url": "https://staging.example.com/health"}
+        )
+        self.assertEqual(validated.arguments["health_check_url"], "https://staging.example.com/health")
 
     def test_strict_model_pin_prevents_fallback_while_router_supports_roles(self) -> None:
         router = ModelRouter(
@@ -318,7 +350,7 @@ class ModelRouterPlannerAndMultiAgentTests(unittest.TestCase):
 
     def test_multi_agent_registry_blocks_cycles_scope_escapes_locks_and_resolves_disputes(self) -> None:
         reg: AgentRegistry = self.assistant.agent_registry
-        self.assertEqual(len(reg.list_manifests()), 10)
+        self.assertEqual(len(reg.list_manifests()), 11)
 
         # Circular delegation blocked
         with self.assertRaises(ClassifiedError) as ctx:

@@ -25,6 +25,9 @@ class ErrorCategory(StrEnum):
     RESOURCE = "resource"
     CANCELLATION = "cancellation"
     UNKNOWN_SIDE_EFFECT = "unknown_side_effect"
+    DELEGATION_CYCLE = "delegation_cycle"
+    MODEL_UNAVAILABLE = "model_unavailable"
+    RESOURCE_CONTENTION = "resource_contention"
 
 
 @dataclass(slots=True)
@@ -152,6 +155,21 @@ class CancellationRegistry:
             self._active[token.token_id] = token
         return token
 
+    def create_child_token(
+        self,
+        parent: CancellationToken | None = None,
+        *,
+        request_id: str | None = None,
+    ) -> CancellationToken:
+        child = CancellationToken(token_id=request_id, parent=parent)
+        if parent is not None:
+            parent.on_cancel(lambda: child.cancel(parent.reason or "Parent operation cancelled"))
+        with self._lock:
+            if self._global_halt:
+                child.cancel("Global emergency stop active")
+            self._active[child.token_id] = child
+        return child
+
     def release_token(self, token: CancellationToken) -> None:
         with self._lock:
             self._active.pop(token.token_id, None)
@@ -203,12 +221,15 @@ class BudgetTracker:
     tool_calls: int = 0
     tokens_used: int = 0
     replans: int = 0
+    parent: BudgetTracker | None = field(default=None, repr=False)
     _lock: Any = field(default_factory=threading.RLock, repr=False)
 
     def elapsed_seconds(self) -> float:
         return round(time.monotonic() - self.started_monotonic, 3)
 
     def check_limits(self) -> None:
+        if self.parent is not None:
+            self.parent.check_limits()
         if self.elapsed_seconds() > self.budget.max_duration_seconds:
             raise ClassifiedError(
                 ErrorCategory.TIMEOUT,
@@ -246,7 +267,46 @@ class BudgetTracker:
             if getattr(self, counter) + amount > maximum:
                 raise ClassifiedError(ErrorCategory.RESOURCE, "ERR_BUDGET_EXCEEDED",
                                       f"Task {counter} budget exhausted ({maximum})")
+            if self.parent is not None:
+                parent_max_attr = {
+                    "iterations": "max_iterations",
+                    "model_calls": "max_model_calls",
+                    "tool_calls": "max_tool_calls",
+                    "tokens_used": "max_tokens",
+                    "replans": "max_replans",
+                }.get(counter)
+                if parent_max_attr is not None:
+                    self.parent.reserve(counter, getattr(self.parent.budget, parent_max_attr), amount)
             setattr(self, counter, getattr(self, counter) + amount)
+
+    def create_child(
+        self,
+        *,
+        max_iterations: int | None = None,
+        max_model_calls: int | None = None,
+        max_tool_calls: int | None = None,
+        max_tokens: int | None = None,
+        max_duration_seconds: float | None = None,
+    ) -> BudgetTracker:
+        """Create a scoped child budget bounded by both child caps and remaining parent allowance."""
+        with self._lock:
+            rem_sec = self.remaining_seconds()
+            rem_iter = max(0, self.budget.max_iterations - self.iterations)
+            rem_mod = max(0, self.budget.max_model_calls - self.model_calls)
+            rem_tool = max(0, self.budget.max_tool_calls - self.tool_calls)
+            rem_tok = max(0, self.budget.max_tokens - self.tokens_used)
+        child_spec = TaskBudget(
+            max_iterations=rem_iter if max_iterations is None else min(max_iterations, rem_iter),
+            max_steps=self.budget.max_steps,
+            max_duration_seconds=rem_sec if max_duration_seconds is None else min(max_duration_seconds, rem_sec),
+            max_model_calls=rem_mod if max_model_calls is None else min(max_model_calls, rem_mod),
+            max_tool_calls=rem_tool if max_tool_calls is None else min(max_tool_calls, rem_tool),
+            max_tokens=rem_tok if max_tokens is None else min(max_tokens, rem_tok),
+            max_replans=max(0, self.budget.max_replans - self.replans),
+            per_tool_timeout_seconds=self.budget.per_tool_timeout_seconds,
+            max_memory_mb=self.budget.max_memory_mb,
+        )
+        return BudgetTracker(budget=child_spec, parent=self)
 
     def remaining_seconds(self) -> float:
         self.check_limits()

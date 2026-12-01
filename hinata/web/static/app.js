@@ -25,6 +25,10 @@ const el = {
   thinkSelect: document.getElementById("think-select"),
   ownerLine: document.getElementById("owner-line"),
   chips: document.getElementById("chips"),
+  runtimeView: document.getElementById("runtime-view"),
+  runtimeGoal: document.getElementById("runtime-goal"),
+  runtimeCheckpoint: document.getElementById("runtime-checkpoint"),
+  goalRuns: document.getElementById("goal-runs"),
 };
 
 let busy = false;
@@ -176,6 +180,7 @@ function renderResult(result) {
   } else {
     hideApproval();
   }
+  loadState();
 }
 
 async function decide(approved) {
@@ -262,10 +267,71 @@ async function loadState() {
       el.thinkSelect.value = payload.thinking.mode;
     }
     el.ownerLine.textContent = payload.owner ? `owner: ${payload.owner}` : "local session";
+    if (el.runtimeView && payload.runtime) {
+      el.runtimeView.textContent = JSON.stringify(payload.runtime, null, 2).slice(0, 24000);
+      renderGoalRuns(payload.runtime.goal_runs || []);
+    }
     if (payload.approval_pending) {
       makeNotice("An approval is still pending from a previous session action. Send any request to see it, or restart the server to discard it.");
     }
   } catch { /* server may still be warming up */ }
+}
+
+function renderGoalRuns(runs) {
+  if (!el.goalRuns || !Array.isArray(runs)) return;
+  el.goalRuns.replaceChildren();
+  const heading = document.createElement("h3");
+  heading.textContent = "Autonomous goal runs";
+  el.goalRuns.append(heading);
+  if (!runs.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No background goal runs yet.";
+    el.goalRuns.append(empty);
+    return;
+  }
+  for (const run of runs.slice(0, 12)) {
+    const item = document.createElement("article");
+    item.className = "goal-run";
+    const title = document.createElement("strong");
+    title.textContent = `${run.state} · ${String(run.user_goal || "").slice(0, 180)}`;
+    const summary = document.createElement("p");
+    summary.textContent = String(run.summary || run.run_id || "").slice(0, 300);
+    const meta = document.createElement("small");
+    meta.textContent = `run ${run.run_id}${run.worker_alive ? " · worker active" : ""}`;
+    item.append(title, summary, meta);
+    const actions = document.createElement("div");
+    actions.className = "runtime-actions";
+    const addAction = (label, action, approved) => {
+      const button = document.createElement("button");
+      button.className = "btn";
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const endpoint = action === "cancel" ? "api/goal/cancel" : "api/goal/approve";
+          const body = action === "cancel" ? { run_id: run.run_id } : { run_id: run.run_id, approved };
+          const { status, payload } = await api(endpoint, { method: "POST", body });
+          makeNotice(status < 300 ? `${label}: ${payload.state || "request accepted"}.` :
+            ((payload && payload.message) || `${label} failed (HTTP ${status}).`));
+          await loadState();
+        } catch {
+          makeNotice(`Connection lost while attempting to ${label.toLowerCase()} this goal.`);
+        } finally {
+          button.disabled = false;
+        }
+      });
+      actions.append(button);
+    };
+    if (run.state === "AWAITING_APPROVAL" && run.pending_gate && run.pending_gate.kind === "plan_approval") {
+      addAction("Approve Plan", "approve", true);
+      addAction("Deny Plan", "approve", false);
+    } else if (run.worker_alive && ["QUEUED", "PLANNING", "EXECUTING", "VERIFYING", "REPLANNING"].includes(run.state)) {
+      addAction("Cancel Goal", "cancel");
+    }
+    if (actions.childElementCount) item.append(actions);
+    el.goalRuns.append(item);
+  }
 }
 
 async function loadHistory() {
@@ -307,6 +373,38 @@ el.chips.addEventListener("click", (event) => {
 
 el.approveYes.addEventListener("click", () => decide(true));
 el.approveNo.addEventListener("click", () => decide(false));
+
+el.runtimeGoal.addEventListener("click", async () => {
+  const objective = window.prompt("What should HINATA accomplish?");
+  if (!objective || !objective.trim()) return;
+  setBusy(true);
+  try {
+    const { status, payload } = await api("api/goal/start", {
+      method: "POST", body: { text: objective.trim(), autonomy_mode: "LOW_RISK_AUTONOMY", max_cycles: 3 },
+    });
+    if (status === 202 && payload) {
+      makeNotice(`Background goal queued: ${payload.goal_run.run_id}. Track or cancel it in Agent Runtime.`);
+      await loadState();
+    } else makeNotice((payload && payload.message) || `Goal request failed (HTTP ${status}).`);
+  } catch {
+    makeNotice("Connection lost while starting the autonomous goal.");
+  } finally {
+    setBusy(false);
+  }
+});
+
+el.runtimeCheckpoint.addEventListener("click", async () => {
+  setBusy(true);
+  try {
+    const { status, payload } = await api("api/audit-checkpoint", { method: "POST", body: {} });
+    makeNotice(status === 200 ? `Signed audit checkpoint: ${JSON.stringify(payload.checkpoint)}` :
+      ((payload && payload.message) || `Checkpoint failed (HTTP ${status}).`));
+  } catch {
+    makeNotice("Connection lost while signing the audit checkpoint.");
+  } finally {
+    setBusy(false);
+  }
+});
 el.pinInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") { event.preventDefault(); decide(true); }
 });
@@ -331,4 +429,5 @@ el.thinkSelect.addEventListener("change", async () => {
   await loadState();
   await loadHistory();
   refreshComposer();
+  window.setInterval(loadState, 10000);
 })();

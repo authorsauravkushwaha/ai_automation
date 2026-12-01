@@ -308,6 +308,17 @@ body {
 .footnote { margin: 9px 2px 0; font-size: 11px; color: var(--ink-dim); text-align: center; letter-spacing: .3px; }
 
 /* --------------------------------------------------------------- misc */
+.runtime-panel { padding: 10px 14px; max-height: 190px; overflow: auto; }
+.runtime-panel summary { color: var(--cyan); cursor: pointer; font-size: 12px; letter-spacing: .3px; }
+.runtime-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.goal-runs { display: grid; gap: 8px; margin-top: 10px; }
+.goal-runs h3 { margin: 0; color: var(--ink); font-size: 12px; }
+.goal-runs p { margin: 4px 0; color: var(--ink-dim); font-size: 12px; }
+.goal-run { padding: 9px 11px; border: 1px solid var(--glass-border); border-radius: 10px; background: rgba(3, 8, 16, .32); }
+.goal-run strong { display: block; color: var(--cyan); font-size: 12px; }
+.goal-run small { color: var(--ink-dim); font-size: 10px; }
+.goal-run .btn { padding: 7px 12px; font-size: 11px; background: rgba(56,180,246,.16); border: 1px solid var(--glass-border); }
+.runtime-panel pre { margin: 8px 0 0; color: var(--ink-dim); font: 11px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hidden { display: none !important; }
 
 .chat::-webkit-scrollbar { width: 9px; }
