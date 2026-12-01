@@ -23,7 +23,7 @@ real-model validation pending) · `NOT_REPRODUCED_ON_MAIN` ·
 `NOT_APPLICABLE`.
 
 **Validation environment.** Linux, Python 3.11.2, `scripts/run_tests.py`
-(894 tests, 0 failures, 18 skipped with Qt headless / 73 skipped without),
+(912 tests, 0 failures, 14 skipped with Qt headless / 69 skipped without),
 `ruff check hinata tests scripts` clean, `mypy hinata` clean (102 files),
 coverage run available on request. Windows CI, real-model and physical
 hardware acceptance are NOT_RUN in this environment and are labelled as such —
@@ -162,7 +162,7 @@ marks tests added by the December 2026 pass.
 | U092 | PARTIALLY_FIXED | GUI now validated headless (52 additional tests executed with Qt via the repo's shim; appearance suite included); Windows jobs + optional-dependency jobs run in CI | `.github/workflows/tests.yml` (matrix), `scripts/build_qt_shim.py` | `test_gui.py`, `test_appearance.py` | Real-model, physical hardware and production-scale loads remain opt-in/NOT_RUN in this environment |
 | U093 | FIXED_AND_VERIFIED | CI matrix: ubuntu+windows × Python 3.11–3.14 | `.github/workflows/tests.yml` | CI (NOT_RUN here) | None known |
 | U094 | FIXED_AND_VERIFIED (new this pass) | `closeEvent` drains cooperatively for a bounded window, then offers an explicit force-exit choice; incomplete work stays parked, never replayed | `interface/main_window.py` (`_bounded_shutdown_decision`) | new `BoundedShutdownTests` (3 real-Qt tests) | None known |
-| U095 | FIXED_AND_VERIFIED | Versioned evaluation corpus (`evals/ultron-local-v1.json`, `ultron-transfer-v1.json`) + opt-in harness with per-mode accuracy/latency/budget reporting; a real Qwen 0.5B run is documented with honest results (off 6/8 vs ultra 5/8 — no improvement claimed) | `scripts/evaluate_ultron_local.py`, `docs/ULTRON_PLATFORM_VALIDATION.md` | `test_real_offline_acceptance.py` (opt-in) | Quality conclusions are model/hardware specific; the harness must be run where the model is installed |
+| U095 | FIXED_AND_VERIFIED | Versioned evaluation corpus + opt-in harness with per-mode accuracy/latency/budget reporting, formal PASS/FAIL/NOT_COMPLETE verdict + model digest. **Two real-model runs executed:** Qwen 0.5B via Ollama (off 6/8 vs ultra 5/8) and TinyLlama 1.1B Chat IQ2_XXS served loopback via `scripts/local_gguf_server.py` (off 0/8 vs ultra 5/8; verdict FAIL vs the 0.75 gate — an honest gate result for a 2-bit model) | `scripts/evaluate_ultron_local.py` (openai_compatible path), `scripts/local_gguf_server.py`, `docs/ULTRON_PLATFORM_VALIDATION.md`, `docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json` | `test_real_offline_acceptance.py` (opt-in), `test_acceptance_scripts.py` (verdict + loopback contract + archived report) | Quality conclusions are model/hardware specific; a PASS verdict requires a stronger preloaded model on the target machine |
 | U096 | PARTIALLY_FIXED | `constraints-dev.txt` pins the tested quality-tool environment | `constraints-dev.txt` | CI | Optional runtime dependencies remain version ranges; a full runtime lockfile is not shipped (documented) |
 | U097 | FIXED_AND_VERIFIED | Actions pinned to immutable commit SHAs with version comments | `.github/workflows/*.yml` | CI (supply-chain review process documented) | None known |
 | U098 | FIXED_AND_VERIFIED | Per-request context isolation: budgets, authorized-action and cancellation state live in ContextVars propagated by `copy_context`; probe `authorization_cross_thread` fixed | `core/runtime_limits.py`, `core/orchestrator.py` | `test_dispatch_authorization.py`, `test_agentic_runtime.py` | None known |
@@ -184,8 +184,11 @@ marks tests added by the December 2026 pass.
 | **Total** | **100** | |
 
 **Validation evidence recorded this pass:** probe harness (36/36 resolved),
-894-test suite green (73 skips without Qt, 18 with), ruff 0 / mypy 0 (102
-files), 27 new regression tests added in this pass
-(15 in `test_runtime_v2_regressions.py`, 11 in
+912-test suite green (69 skips without Qt, 14 with; skip counts vary with
+optional dependencies), ruff 0 / mypy 0 (102 files), 45 new regression tests
+added in this effort (15 in `test_runtime_v2_regressions.py`, 11 in
 `test_scheduler_renew_retention_shutdown.py`, 1 control-center binding test in
-`test_gui.py`).
+`test_gui.py`, 5 in `test_os_network_boundary.py`, 13 in
+`test_acceptance_scripts.py`), and a real-model acceptance run executed
+(TinyLlama 1.1B IQ2_XXS via loopback GGUF server; report in
+`docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json`).

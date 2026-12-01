@@ -83,6 +83,47 @@ not a statistically meaningful general benchmark. No model RSS, full energy usag
 large-model quality, multilingual robustness or hardware-adaptive routing claim is
 made. The user-requested default remains unchanged.
 
+## Actual model findings — TinyLlama 1.1B Chat IQ2_XXS via loopback GGUF server (2026-12-01)
+
+A second real-model run was executed end-to-end inside the restricted CI sandbox
+(no Ollama, no model-registry access). A pre-placed model was served through a
+loopback OpenAI-compatible endpoint:
+
+- Model: **TinyLlama 1.1B Chat, IQ2_XXS** (Apache-2.0, 2-bit quantization,
+  ~308 MB), assembled from two immutable npm data parts
+  (`slaunt-model-tinyllama-1b-part1/2`); assembled GGUF SHA-256
+  `9ee11adf737960ff06123d5c4fba24d12c5b05ba460a7afa88950fbf2b61add0`.
+- Runtime: llama.cpp (via `llama-cpp-python`), 2-core AVX2 CPU, served by
+  `scripts/local_gguf_server.py` bound to 127.0.0.1 only.
+- Path: HINATA `ThinkingEngine` off/ultra through the `openai_compatible`
+  provider (explicit loopback enablement, no proxy, no redirects).
+- Full report: `docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json`
+  (schema `hinata.ultron-local-acceptance/v1`, per-case traces included).
+
+| Mode | Exact-answer matches | Median elapsed time | Total model calls |
+|---|---:|---:|---:|
+| Off | **0 / 8** | **1.764s** | **8** |
+| Ultra | **5 / 8** | **3.743s** | **14** |
+
+On this weak 2-bit model the ultra thinking layer **improved** accuracy (0→5):
+arithmetic, numeric-year, count, untrusted-evidence and bengali-number pass under
+ultra. The acceptance gate (`--min-ultra-accuracy 0.75 --max-regressions 0`) was
+**not** cleared — ultra accuracy 0.625 → **VERDICT: FAIL** (exit 1). That is the
+gate behaving as designed: a 2-bit-quantized 1.1B model is not a
+production-quality model, and the harness reports that honestly instead of
+presenting the run as a quality pass.
+
+Honest caveats: one repeat, eight exact-answer cases, 2-bit quantization on a
+2-core CPU. This run demonstrates the **acceptance path** (model plumbing,
+budgets, per-case model identity, verdict, exit-code contract) end-to-end with a
+real model — it is not a production model-quality result. A PASS verdict
+requires rerunning the same command against a stronger preloaded model
+(instruct Q4 or better) on the owner's machine.
+
+Note the contrast with the Qwen run above (where ultra was slower **and** less
+accurate): on this small model ultra helped. The effect direction is
+model-dependent; no general "thinking improves answers" claim is made.
+
 ## Remaining scope limits
 
 The five local skips are optional PDF extraction, the separate namespace-isolated

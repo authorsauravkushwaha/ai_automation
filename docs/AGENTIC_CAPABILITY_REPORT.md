@@ -6,8 +6,8 @@ code and tests; where a capability is bounded or unvalidated on this machine,
 that is stated instead of implied. A class name, UI button, configuration flag
 or documentation sentence is not treated as evidence.
 
-**Validation environment:** Linux, Python 3.11.2, 909-test portable suite
-(0 failures, 18 skipped with Qt headless / 73 without), ruff/mypy clean.
+**Validation environment:** Linux, Python 3.11.2, 912-test portable suite
+(0 failures, 14 skipped with Qt headless / 69 without), ruff/mypy clean.
 Real-model, Windows-target and physical-hardware acceptance are
 **NOT_RUN** in this environment and are flagged per row; each is closable
 with a single documented command on the target machine
@@ -66,10 +66,16 @@ with a single documented command on the target machine
   OS-isolated by design, and hosts without `unshare` fall back to the Python
   socket guard with honest reporting. Windows OS-level acceptance is one-command
   scripted but NOT_RUN here. Nothing claims an OS-wide firewall.
-- Hardware validation: microphone, speaker, display, Windows UI Automation and
-  real-model quality are one-command target-machine acceptance items
-  (`scripts/hardware_acceptance.ps1`, `scripts/windows_isolation_acceptance.ps1`,
-  `scripts/evaluate_ultron_local.py`) and are NOT_RUN here.
+- Physical / Windows hardware: microphone, speaker, display, and Windows UI
+  Automation are one-command target-machine acceptance items
+  (`scripts/hardware_acceptance.ps1`, `scripts/windows_isolation_acceptance.ps1`)
+  and are NOT_RUN here (no Windows, no audio/display hardware).
+- Real-model quality: a real-model acceptance run **was executed** in this
+  sandbox — TinyLlama 1.1B Chat IQ2_XXS served loopback by
+  `scripts/local_gguf_server.py`, driven through HINATA's `openai_compatible`
+  provider (off 0/8, ultra 5/8, verdict **FAIL** vs the 0.75 gate — an honest
+  result for a 2-bit model, not a quality pass). No production-model quality
+  claim is made; a PASS requires a stronger preloaded model on the target.
 
 ## Classification (evidence-based)
 

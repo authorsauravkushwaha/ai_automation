@@ -112,13 +112,16 @@ and live real-model runs.
 
 ## 8. Test quality gate (counts)
 
-- Full portable suite, run this pass: **909 tests, 0 failures, 18 skipped**
-  (Qt headless via the repo's `qt-shim`). Without Qt: **909 tests, 73 skipped**.
-- 42 new regression tests added this effort: 15 in
+- Full portable suite, run this pass: **912 tests, 0 failures, 14 skipped**
+  (Qt headless via the repo's `qt-shim`). Without Qt: **912 tests, 69 skipped**.
+  (Skip counts are environment-dependent: optional dependencies, Windows-only
+  tests, and opt-in acceptance runs.)
+- 45 new regression tests added this effort: 15 in
   `test_runtime_v2_regressions.py`, 11 in
   `test_scheduler_renew_retention_shutdown.py`, 1 control-center binding test in
   `test_gui.py`, 5 in `test_os_network_boundary.py` (OS namespace proven with a
-  native child), 10 in `test_acceptance_scripts.py` (acceptance-path contracts).
+  native child), 13 in `test_acceptance_scripts.py` (acceptance-path contracts,
+  loopback guard, and the archived real-model report).
 - Opt-in real-model harness present: `scripts/evaluate_ultron_local.py` with
   versioned corpora (`evals/`); a real Qwen 0.5B run is documented with honest
   results (no improvement claimed).
@@ -164,8 +167,14 @@ autonomous agent.
   (the app itself, separately installed Ollama) are not OS-isolated by design,
   and hosts without `unshare` fall back to the Python socket guard with honest
   reporting. Windows OS-level acceptance is scripted but NOT_RUN here.
-- No hardware/real-model validation claims; those are one-command acceptance
-  items NOT_RUN here.
+- No physical/Windows hardware claims: microphone, speaker, display, and
+  Windows UI Automation are one-command acceptance items NOT_RUN here (no
+  Windows, no audio/display hardware).
+- No production model-quality claim: a real-model acceptance run **was**
+  executed here (TinyLlama 1.1B Chat IQ2_XXS via the loopback GGUF server,
+  through HINATA's `openai_compatible` provider) and returned an honest
+  **FAIL** against the 0.75 gate — a 2-bit model is not production quality.
+  A PASS requires a stronger preloaded model on the target machine.
 - No "human-level reasoning"; confidence is a deterministic heuristic, not a
   calibrated probability.
 - Mocked tool results are never presented as real-model intelligence; tool
@@ -195,10 +204,15 @@ autonomous agent.
    `powershell -File scripts\hardware_acceptance.ps1`, then complete
    `owner_results.json` for the two manual voice scenarios and rerun with
    `-OwnerResults`.
-3. **Real-model quality benchmark** (advances GAP-MODEL-001): on the owner's
-   machine with a preloaded model run
+3. **Real-model quality PASS** (advances GAP-MODEL-001): the acceptance path is
+   already proven end-to-end here (TinyLlama 1.1B IQ2_XXS via the loopback GGUF
+   server returned an honest FAIL at 0.625). On the owner's machine, run the
+   same command against a stronger preloaded model (instruct Q4 or better) to
+   obtain a PASS verdict:
    `python scripts/evaluate_ultron_local.py --model <installed> --min-ultra-accuracy 0.75 --max-regressions 0`
-   (exit 0/1/2; `hinata.ultron-local-acceptance/v1` JSON).
+   (or `--provider openai_compatible --api-base-url http://127.0.0.1:11435`
+   after `python scripts/local_gguf_server.py --model <gguf>`; exit 0/1/2;
+   `hinata.ultron-local-acceptance/v1` JSON).
 4. **Multi-instance scheduling guarantees** (advances GAP-TASK-001): close
    cross-process claim/reconciliation gaps.
 5. **Broaden project-factory language coverage + restartable project memory**

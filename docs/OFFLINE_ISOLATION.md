@@ -143,13 +143,24 @@ stale-reference invalidation, and a working-set/CPU resource budget across a
 scripted UI session. Manual (owner): voice barge-in latency and
 low-confidence clarification.
 
-**Real model quality (any host with Ollama + a preloaded model):**
+**Real model quality (any host with a preloaded model):**
 ```bash
+# Option A — Ollama:
 python scripts/evaluate_ultron_local.py --model <INSTALLED_MODEL> \
   --min-ultra-accuracy 0.75 --max-regressions 0 \
   --output evidence/ultron-acceptance.json
+# Option B — no Ollama: serve a pre-placed GGUF on loopback (requires pip install llama-cpp-python):
+python scripts/local_gguf_server.py --model <MODEL.gguf> --name <NAME> &
+python scripts/evaluate_ultron_local.py --provider openai_compatible \
+  --api-base-url http://127.0.0.1:11435 --api-model <NAME> \
+  --model-file <MODEL.gguf> --min-ultra-accuracy 0.75 --max-regressions 0 \
+  --output evidence/ultron-acceptance.json
 # exit 0 = PASS, 1 = FAIL, 2 = NOT_COMPLETE; schema hinata.ultron-local-acceptance/v1
 ```
+Option B was executed in this pass (TinyLlama 1.1B Chat IQ2_XXS, loopback
+only, SHA-256 recorded in the report): see
+`docs/ULTRON_PLATFORM_VALIDATION.md` and
+`docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json`.
 
 ## Opt-in real-model acceptance test (Linux)
 

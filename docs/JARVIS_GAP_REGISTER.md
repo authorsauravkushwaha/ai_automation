@@ -18,7 +18,7 @@ This update supersedes capability-state and limitation statements below where th
 ## Verification pass update (2026-12-01)
 
 Re-verified on `main` (base `bace4e4`) with the 36-probe harness, the full
-894-test suite (Qt headless), ruff and mypy. Findings:
+912-test suite (Qt headless), ruff and mypy. Findings:
 
 - The quality gate was red on `main` (23 ruff + 18 mypy errors); it is now
   green, and the errors exposed **real latent defects** in the iterative
@@ -36,9 +36,15 @@ Re-verified on `main` (base `bace4e4`) with the 36-probe harness, the full
   CLI), **U087** (`agentic.retention_days` + `hinata maintenance`), **U094**
   (bounded desktop shutdown with explicit force-exit), and the Control Center
   approval-queue / scheduler-status / budget panels (GAP-UX-001 increment).
+- A **real-model** acceptance run was executed end-to-end in this sandbox
+  (TinyLlama 1.1B Chat IQ2_XXS served loopback by `scripts/local_gguf_server.py`
+  through the `openai_compatible` provider): off 0/8, ultra 5/8, honest
+  **FAIL** vs the 0.75 gate — proving the acceptance path with real inference
+  while making no production-quality claim (report:
+  `docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json`).
 - Every U001–U100 row was re-verified against this tree; see
-  [U001_U100_STATUS.md](U001_U100_STATUS.md) for the full register (88
-  fixed-and-verified, 6 partially fixed, 1 fixed-not-fully-validated, 5
+  [U001_U100_STATUS.md](U001_U100_STATUS.md) for the full register (89
+  fixed-and-verified, 6 partially fixed, 1 fixed-not-fully-validated, 4
   intentional limitations, 0 open) and
   [AGENTIC_CAPABILITY_REPORT.md](AGENTIC_CAPABILITY_REPORT.md) for the
   capability evidence and classification.
@@ -235,7 +241,7 @@ they do not claim production-scale autonomy or hardware validation.
     "id": "GAP-MODEL-001",
     "severity": "medium",
     "affected_files": ["hinata/core/providers.py", "hinata/core/llm_manager.py", "hinata/core/jarvis_models.py"],
-    "impact": "Role routing and persisted benchmark history now inform unpinned model selection, while explicit pins remain strict. Capability inference and quality evidence are still heuristic and do not fully measure cold/warm latency, throughput, memory, or power.",
+    "impact": "Role routing and persisted benchmark history now inform unpinned model selection, while explicit pins remain strict. The real-model acceptance path is now proven end-to-end: a real TinyLlama 1.1B Chat IQ2_XXS run (served loopback by scripts/local_gguf_server.py through the openai_compatible provider) produced a versioned report with the model's SHA-256 digest, per-case model identity, and an honest FAIL verdict at the 0.75 gate. Capability inference and quality evidence are still heuristic and do not fully measure cold/warm latency, throughput, memory, or power.",
     "proposed_repair": "Add reproducible opt-in real-model measurements and persist model digests/capabilities; base recommendations on task-specific results without silently replacing pinned models.",
     "tests": ["real local model opt-in", "capability mismatch", "benchmark persistence", "strict pin fallback"],
     "status": "PARTIAL"

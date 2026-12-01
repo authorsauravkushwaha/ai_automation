@@ -4,8 +4,15 @@ Example: python scripts/evaluate_ultron_local.py --model YOUR_INSTALLED_MODEL
 Use --list-cases to inspect the corpus without any model/network request.
 
 Acceptance contract (one command on a machine with the model preloaded):
+  # Ollama:
   python scripts/evaluate_ultron_local.py --model YOUR_INSTALLED_MODEL \
       --min-ultra-accuracy 0.75 --max-regressions 0 --output evidence/ultron-acceptance.json
+  # Pre-placed GGUF via a loopback OpenAI-compatible server (no Ollama needed):
+  python scripts/local_gguf_server.py --model /path/model.gguf --name NAME &
+  python scripts/evaluate_ultron_local.py --provider openai_compatible \
+      --api-base-url http://127.0.0.1:11435 --api-model NAME \
+      --model-file /path/model.gguf --min-ultra-accuracy 0.75 --max-regressions 0 \
+      --output evidence/ultron-acceptance.json
   exit 0 = PASS (complete run, gates satisfied), 1 = FAIL (gate violated),
   2 = NOT_COMPLETE (run interrupted before every case/mode finished).
 The report carries schema "hinata.ultron-local-acceptance/v1", the corpus
@@ -88,6 +95,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", help="Exact already-installed chat model name")
     parser.add_argument("--host", default="http://127.0.0.1:11434")
+    parser.add_argument("--provider", choices=["ollama", "openai_compatible"], default="ollama",
+                        help="openai_compatible runs a pre-placed model served over a loopback "
+                             "OpenAI-compatible endpoint (e.g. scripts/local_gguf_server.py)")
+    parser.add_argument("--api-base-url", default="",
+                        help="Loopback OpenAI-compatible base URL (no trailing /chat/completions)")
+    parser.add_argument("--api-model", default="", help="Model name advertised by the endpoint")
+    parser.add_argument("--model-file", type=Path, default=None,
+                        help="Local model artifact whose SHA-256 is recorded as the model digest")
     parser.add_argument("--corpus", type=Path, default=ROOT / "evals/ultron-local-v1.json")
     parser.add_argument("--output", type=Path, default=ROOT / "eval-results/ultron-local.json")
     parser.add_argument("--repeat", type=int, choices=range(1, 6), default=2)
@@ -102,20 +117,47 @@ def main() -> int:
     if args.list_cases:
         print(json.dumps(corpus, indent=2, ensure_ascii=False))
         return 0
-    if not args.model:
-        parser.error("--model is required; this tool never selects/downloads a model for you")
-    config = OllamaConfig(host=args.host, model=args.model, reviewer_model=args.model,
-                          auto_start=False, auto_pull=False, temperature=0, max_tokens=512)
-    config.validate()
-    llm = LLMManager(config)
-    try:
-        installed = llm.list_models()
-    except Exception as exc:
-        parser.error(f"Cannot reach local Ollama at {args.host}: {exc}. "
-                     "Start Ollama with the model preloaded, then rerun.")
-    expected = args.model if ":" in args.model else args.model + ":latest"
-    if not any(item.get("name") in {args.model, expected} for item in installed):
-        parser.error("Requested model is not installed; prepare it separately and rerun")
+    model_digest = None
+    if args.model_file:
+        model_digest = hashlib.sha256(args.model_file.read_bytes()).hexdigest()
+    if args.provider == "openai_compatible":
+        import urllib.request
+        from urllib.parse import urlsplit
+
+        if not args.api_base_url or not args.api_model:
+            parser.error("--api-base-url and --api-model are required for openai_compatible")
+        host = (urlsplit(args.api_base_url).hostname or "").lower()
+        if host not in {"localhost", "127.0.0.1", "::1"}:
+            parser.error("The acceptance harness runs loopback endpoints only (local models)")
+        config = OllamaConfig(provider="openai_compatible", api_base_url=args.api_base_url,
+                              api_model=args.api_model, temperature=0, max_tokens=512)
+        config.validate()
+        llm = LLMManager(config, online_mode_enabled=True)
+        try:
+            with urllib.request.urlopen(args.api_base_url.rstrip("/") + "/models", timeout=5) as resp:
+                listed = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            parser.error(f"Cannot reach the local model endpoint at {args.api_base_url}: {exc}")
+        names = {item.get("id") for item in listed.get("data", []) if isinstance(item, dict)}
+        if args.api_model not in names:
+            parser.error(f"Model {args.api_model!r} is not advertised by the endpoint; "
+                         f"found {sorted(n for n in names if n)}")
+        installed = [{"name": args.api_model, "provider": "openai_compatible"}]
+    else:
+        if not args.model:
+            parser.error("--model is required; this tool never selects/downloads a model for you")
+        config = OllamaConfig(host=args.host, model=args.model, reviewer_model=args.model,
+                              auto_start=False, auto_pull=False, temperature=0, max_tokens=512)
+        config.validate()
+        llm = LLMManager(config)
+        try:
+            installed = llm.list_models()
+        except Exception as exc:
+            parser.error(f"Cannot reach local Ollama at {args.host}: {exc}. "
+                         "Start Ollama with the model preloaded, then rerun.")
+        expected = args.model if ":" in args.model else args.model + ":latest"
+        if not any(item.get("name") in {args.model, expected} for item in installed):
+            parser.error("Requested model is not installed; prepare it separately and rerun")
     # Explicitly disable connect/retry auto-start inside ThinkingEngine's adapter too.
     class LocalOnly:
         def chat(self, *positional: Any, **kwargs: Any) -> str:
@@ -171,11 +213,14 @@ def main() -> int:
                                 max_regressions=args.max_regressions)
     complete = len(results) == args.repeat * len(corpus["cases"]) * 2
     verdict = "FAIL" if failures else ("PASS" if complete else "NOT_COMPLETE")
+    if model_digest is None and args.provider == "ollama":
+        model_digest = next((m.get("digest") for m in installed
+                             if m.get("name") in {args.model, expected}), None)
     report.update(
         schema="hinata.ultron-local-acceptance/v1",
-        model=args.model,
-        model_digest=next((m.get("digest") for m in installed
-                           if m.get("name") in {args.model, expected}), None),
+        model=args.model if args.provider == "ollama" else args.api_model,
+        provider=args.provider,
+        model_digest=model_digest,
         verdict=verdict,
         complete=complete,
         quality_failures=failures,

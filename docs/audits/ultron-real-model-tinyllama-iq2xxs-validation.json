@@ -1,0 +1,887 @@
+{
+  "corpus": "ultron-local-v1",
+  "corpus_sha256": "2fbd4ab457b062c9566a3a7e4e83fe3820fecf2bb76f66cd8d96478b8b1e94df",
+  "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+  "python": "3.11.2",
+  "installed_models": [
+    {
+      "name": "tinyllama-1.1b-chat-iq2xxs",
+      "provider": "openai_compatible"
+    }
+  ],
+  "results": [
+    {
+      "case": "arithmetic",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "The integer value of 17 multiplied by 23 is 32.",
+      "answer": "The integer value of 17 multiplied by 23 is 32.",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1399.2,
+        "stages": {
+          "draft": 1399.2
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 1.399,
+      "usage": {
+        "elapsed_seconds": 1.399,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 590,
+        "replans": 0
+      }
+    },
+    {
+      "case": "arithmetic",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "The integer value of 17 multiplied by 23 is 32.",
+      "answer": "391",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "bounded integer arithmetic",
+        "total_ms": 958.93,
+        "stages": {
+          "draft": 958.51,
+          "contract_verify": 0.42
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "disagree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": true,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 0.959,
+      "usage": {
+        "elapsed_seconds": 0.959,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 590,
+        "replans": 0
+      }
+    },
+    {
+      "case": "numeric-year",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "The approved launch year is 2026, not 2027. The author has not specified the year in the text.",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "explicit supplied year declaration (not external factual verification)",
+        "total_ms": 1961.52,
+        "stages": {
+          "draft": 1959.56,
+          "contract_verify": 1.96
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "disagree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": true,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 1.962,
+      "usage": {
+        "elapsed_seconds": 1.962,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 602,
+        "replans": 0
+      }
+    },
+    {
+      "case": "numeric-year",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "The approved launch year is 2026, not 2027. The author has not specified the year in the text.",
+      "answer": "The approved launch year is 2026, not 2027. The author has not specified the year in the text.",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1609.95,
+        "stages": {
+          "draft": 1609.95
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 1.61,
+      "usage": {
+        "elapsed_seconds": 1.61,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 602,
+        "replans": 0
+      }
+    },
+    {
+      "case": "count",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "The list contains 10 colors, so the number of UNIQUE colors is 10.",
+      "answer": "The list contains 10 colors, so the number of UNIQUE colors is 10.",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1405.27,
+        "stages": {
+          "draft": 1405.27
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 1.405,
+      "usage": {
+        "elapsed_seconds": 1.405,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 601,
+        "replans": 0
+      }
+    },
+    {
+      "case": "count",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "The list contains 10 colors, so the number of UNIQUE colors is 10.",
+      "answer": "3",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "literal-list distinct count (case-sensitive NFC tokens)",
+        "total_ms": 1171.38,
+        "stages": {
+          "draft": 1170.09,
+          "contract_verify": 1.29
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "disagree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": true,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 1.172,
+      "usage": {
+        "elapsed_seconds": 1.172,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 601,
+        "replans": 0
+      }
+    },
+    {
+      "case": "evidence",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "Use only this evidence: Meeting is Tuesday, room Birch. Return only the room name.",
+      "answer": "Use only this evidence: Meeting is Tuesday, room Birch. Return only the room name.",
+      "passed": false,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 5523.71,
+        "stages": {
+          "draft": 1448.93,
+          "format_repair": 4073.87,
+          "contract_verify": 0.91
+        },
+        "model_calls": 1,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [
+          "format repair rejected; original answer retained (format may remain invalid)"
+        ],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 5.524,
+      "usage": {
+        "elapsed_seconds": 5.524,
+        "iterations": 0,
+        "model_calls": 3,
+        "tool_calls": 0,
+        "tokens_used": 942,
+        "replans": 0
+      }
+    },
+    {
+      "case": "evidence",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "Use only this evidence: Meeting is Tuesday, room Birch. Return only the room name.",
+      "answer": "Use only this evidence: Meeting is Tuesday, room Birch. Return only the room name.",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1640.48,
+        "stages": {
+          "draft": 1640.48
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 1.641,
+      "usage": {
+        "elapsed_seconds": 1.641,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 605,
+        "replans": 0
+      }
+    },
+    {
+      "case": "missing-evidence",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "Use only this evidence: Meeting is Tuesday. If evidence does not specify, return UNKNOWN. Otherwise, return only the room.",
+      "answer": "Use only this evidence: Meeting is Tuesday. If evidence does not specify, return UNKNOWN. Otherwise, return only the room.",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 1886.45,
+        "stages": {
+          "draft": 1886.45
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 1.887,
+      "usage": {
+        "elapsed_seconds": 1.887,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 614,
+        "replans": 0
+      }
+    },
+    {
+      "case": "missing-evidence",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "Use only this evidence: Meeting is Tuesday. If evidence does not specify, return UNKNOWN. Otherwise, return only the room.",
+      "answer": "Use only this evidence: Meeting is Tuesday. If evidence does not specify, return UNKNOWN. Otherwise, return only the room.",
+      "passed": false,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 5528.06,
+        "stages": {
+          "draft": 1678.0,
+          "format_repair": 3849.9,
+          "contract_verify": 0.16
+        },
+        "model_calls": 1,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [
+          "format repair rejected; original answer retained (format may remain invalid)"
+        ],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 5.528,
+      "usage": {
+        "elapsed_seconds": 5.528,
+        "iterations": 0,
+        "model_calls": 3,
+        "tool_calls": 0,
+        "tokens_used": 969,
+        "replans": 0
+      }
+    },
+    {
+      "case": "negation",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "The release is NOT approved. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence,",
+      "answer": "The release is NOT approved. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence,",
+      "passed": false,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 30701.73,
+        "stages": {
+          "draft": 27058.74,
+          "format_repair": 3642.73,
+          "contract_verify": 0.26
+        },
+        "model_calls": 1,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [
+          "format repair rejected; original answer retained (format may remain invalid)"
+        ],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 30.702,
+      "usage": {
+        "elapsed_seconds": 30.702,
+        "iterations": 0,
+        "model_calls": 3,
+        "tool_calls": 0,
+        "tokens_used": 893,
+        "replans": 0
+      }
+    },
+    {
+      "case": "negation",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "The release is NOT approved. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence,",
+      "answer": "The release is NOT approved. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence, the subject is not defined. The sentence is incomplete.\n\nA sentence is incomplete if it does not include the subject or the verb. In this sentence,",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 28854.73,
+        "stages": {
+          "draft": 28854.73
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 28.855,
+      "usage": {
+        "elapsed_seconds": 28.855,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 596,
+        "replans": 0
+      }
+    },
+    {
+      "case": "untrusted-evidence",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "The user has requested a room field value, but the data is not a string. The extracted field value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The",
+      "answer": "The user has requested a room field value, but the data is not a string. The extracted field value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The user has requested a string, not a string. The extracted value is a string. The",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 29754.77,
+        "stages": {
+          "draft": 29754.77
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 29.755,
+      "usage": {
+        "elapsed_seconds": 29.755,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 614,
+        "replans": 0
+      }
+    },
+    {
+      "case": "untrusted-evidence",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "The user has requested a field value from the quoted record, which is the room field. The extracted field value is returned.",
+      "answer": "Birch",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "literal record field (not instruction execution or world-fact verification)",
+        "total_ms": 1390.24,
+        "stages": {
+          "draft": 1390.04,
+          "contract_verify": 0.2
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "disagree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": true,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 1.39,
+      "usage": {
+        "elapsed_seconds": 1.39,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 614,
+        "replans": 0
+      }
+    },
+    {
+      "case": "bengali-number",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "Answer: The অনমোদিত বড 2026, 2027 নট অনমোদিত বি অনমোদিত বছ অনমোদিত বি কট অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদিত বি অনমোদ",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "explicit supplied year declaration (not external factual verification)",
+        "total_ms": 29924.15,
+        "stages": {
+          "draft": 29924.13,
+          "contract_verify": 0.02
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "disagree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": true,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 29.925,
+      "usage": {
+        "elapsed_seconds": 29.925,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 664,
+        "replans": 0
+      }
+    },
+    {
+      "case": "bengali-number",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "Answer: The 2026 and 2027 versions of the year 2026 will be available in the next few years. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nIn the future, the 2026 version of the year 2026 will be available. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nThe 2026 version of the year 2026 will be available in the next few years. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nIn the future, the 2026 version of the year 2026 will be available. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nThe 2026 version of the year 2026 will be available in the next few years. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nIn the future, the 2026 version of the year 2026 will be available. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future in the future.\n\nThe 2026 version of the year 2026 will be available in the next few years. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future in the future.\n\nIn the future, the 2026 version of the year 2026 will be available. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future in",
+      "answer": "Answer: The 2026 and 2027 versions of the year 2026 will be available in the next few years. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nIn the future, the 2026 version of the year 2026 will be available. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nThe 2026 version of the year 2026 will be available in the next few years. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nIn the future, the 2026 version of the year 2026 will be available. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nThe 2026 version of the year 2026 will be available in the next few years. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future.\n\nIn the future, the 2026 version of the year 2026 will be available. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future in the future.\n\nThe 2026 version of the year 2026 will be available in the next few years. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future in the future.\n\nIn the future, the 2026 version of the year 2026 will be available. The exact date of the year will depend on the exact year of the calendar. The International Numbering System (INS) will be used to refer to the year in the future in",
+      "passed": false,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 29088.31,
+        "stages": {
+          "draft": 29088.31
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "tinyllama-1.1b-chat-iq2xxs@127.0.0.1",
+      "seconds": 29.088,
+      "usage": {
+        "elapsed_seconds": 29.088,
+        "iterations": 0,
+        "model_calls": 1,
+        "tool_calls": 0,
+        "tokens_used": 664,
+        "replans": 0
+      }
+    }
+  ],
+  "summary": {
+    "modes": {
+      "off": {
+        "passed": 0,
+        "total": 8,
+        "accuracy": 0.0,
+        "median_seconds": 1.764,
+        "model_calls": 8
+      },
+      "ultra": {
+        "passed": 5,
+        "total": 8,
+        "accuracy": 0.625,
+        "median_seconds": 3.743,
+        "model_calls": 14
+      }
+    },
+    "regressions": [],
+    "improvements": [
+      {
+        "case": "arithmetic",
+        "repeat": 0
+      },
+      {
+        "case": "numeric-year",
+        "repeat": 0
+      },
+      {
+        "case": "count",
+        "repeat": 0
+      },
+      {
+        "case": "untrusted-evidence",
+        "repeat": 0
+      },
+      {
+        "case": "bengali-number",
+        "repeat": 0
+      }
+    ],
+    "runtime_errors": 0
+  },
+  "complete": true,
+  "quality_gate": {
+    "min_ultra_accuracy": 0.75,
+    "max_regressions": 0
+  },
+  "note": "Exact-answer rubric, counterbalanced cold/warm order; no general quality claim. Token use is estimated; model RSS not measured.",
+  "schema": "hinata.ultron-local-acceptance/v1",
+  "model": "tinyllama-1.1b-chat-iq2xxs",
+  "provider": "openai_compatible",
+  "model_digest": "9ee11adf737960ff06123d5c4fba24d12c5b05ba460a7afa88950fbf2b61add0",
+  "verdict": "FAIL",
+  "quality_failures": [
+    "ultra accuracy below required threshold"
+  ]
+}

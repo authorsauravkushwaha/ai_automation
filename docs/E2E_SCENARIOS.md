@@ -7,8 +7,8 @@ temp data dirs / against the real in-process security functions; nothing here
 requires network. Scenarios whose target is the Windows desktop or a real local
 model are marked **NOT_RUN** on this machine rather than implied.
 
-**Shared evidence:** full portable suite green this pass — **894 tests, 0
-failures, 18 skipped** (Qt headless). `ruff` 0, `mypy` 0 (102 files).
+**Shared evidence:** full portable suite green this pass — **912 tests, 0
+failures, 14 skipped** (Qt headless). `ruff` 0, `mypy` 0 (102 files).
 
 ---
 
@@ -208,8 +208,24 @@ not guaranteed.
 |---|---|---|
 | Windows network isolation (job object / Sandbox / firewall) | requires a Windows machine | `powershell -File scripts\windows_isolation_acceptance.ps1` → `evidence\windows_isolation_acceptance_*.json` (GAP-SECURITY-001) |
 | Windows UI Automation / desktop control + physical audio | requires Windows + a logged-in desktop + audio hardware | `powershell -File scripts\hardware_acceptance.ps1` (+ `owner_results.json` for the two manual scenarios) → `evidence\hardware_acceptance_*.json` (GAP-HARDWARE-001) |
-| Real local-model quality (E2E A/D with a live Ollama model) | requires a preloaded local model | `python scripts\evaluate_ultron_local.py --model <installed> --min-ultra-accuracy 0.75 --max-regressions 0` → exit 0/1/2 + `hinata.ultron-local-acceptance/v1` JSON; `docs/ULTRON_PLATFORM_VALIDATION.md` |
+| Real-model **PASS** gate (a stronger model clearing 0.75) | requires a stronger preloaded model on the target | same command with the owner's model; a real 2-bit TinyLlama run already executed here returned an honest FAIL (see note below) |
 | Physical-hardware low-memory profile (U012) | requires the target device | Scenario F in the platform-validation doc |
 
-Passing the portable 894-test suite is presented as evidence for the portable
-core only; it is not presented as evidence for the rows above.
+**Real-model path — executed here (2026-12-01), not NOT_RUN:** the acceptance
+path itself was run end-to-end in this sandbox with a real model. TinyLlama
+1.1B Chat IQ2_XXS was assembled from two npm data parts (SHA-256
+`9ee11adf…b61add0`), served loopback-only by `scripts/local_gguf_server.py`
+(llama.cpp via `llama-cpp-python`, 2-core AVX2 CPU), and driven through
+HINATA's `openai_compatible` provider:
+```
+off:   0/8 exact matches; median 1.76s
+ultra: 5/8 exact matches; median 3.74s
+VERDICT: FAIL   (ultra accuracy 0.625 < 0.75 gate; exit 1)
+```
+This proves the plumbing (real inference, budgets, per-case model identity,
+verdict, exit contract) with a real model. It is an honest gate result for a
+2-bit model, **not** a production quality pass — that is exactly the
+distinction the acceptance contract exists to keep.
+
+Passing the portable suite is presented as evidence for the portable core
+only; it is not presented as evidence for the NOT_RUN rows above.

@@ -112,6 +112,51 @@ class UltronAcceptanceVerdictTests(unittest.TestCase):
         self.assertIn('schema="hinata.ultron-local-acceptance/v1"', text)
         self.assertIn("model_digest", text)
 
+    def test_harness_openai_compatible_path_is_loopback_only(self) -> None:
+        import sys
+        import unittest.mock as mock
+
+        text = EVALUATE_PY.read_text(encoding="utf-8")
+        self.assertIn("loopback endpoints only", text)
+        # A non-loopback endpoint must be refused before any inference:
+        argv = ["evaluate_ultron_local.py", "--provider", "openai_compatible",
+                "--api-base-url", "http://models.example.com/v1",
+                "--api-model", "some-model"]
+        with mock.patch.object(sys, "argv", argv):
+            with self.assertRaises(SystemExit):
+                self.module.main()
+
+    def test_local_gguf_server_binds_loopback_and_rejects_streaming(self) -> None:
+        text = (ROOT / "scripts" / "local_gguf_server.py").read_text(encoding="utf-8")
+        # The server must bind loopback only and never support streaming:
+        self.assertIn('("127.0.0.1", args.port)', text)
+        self.assertIn("streaming is not supported", text)
+        # No auth header handling and no model download:
+        self.assertNotIn("Authorization", text)
+        self.assertNotIn("urlopen", text)
+        self.assertNotIn("requests.get", text)
+
+    def test_real_tinyllama_acceptance_report_is_archived(self) -> None:
+        # The December 2026 real-model run (TinyLlama 1.1B IQ2_XXS via the
+        # loopback GGUF server) is archived with its schema + digest + verdict.
+        import json
+
+        path = ROOT / "docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json"
+        self.assertTrue(path.is_file())
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["schema"], "hinata.ultron-local-acceptance/v1")
+        self.assertEqual(data["provider"], "openai_compatible")
+        self.assertEqual(data["verdict"], "FAIL")
+        self.assertTrue(data["complete"])
+        self.assertEqual(len(data["model_digest"]), 64)
+        modes = data["summary"]["modes"]
+        self.assertEqual(modes["off"]["total"], 8)
+        self.assertEqual(modes["ultra"]["total"], 8)
+        self.assertLess(modes["off"]["passed"], modes["ultra"]["passed"])
+        # Every row must carry the real per-case model identity:
+        for row in data["results"]:
+            self.assertIn("@127.0.0.1", row["model_identity"])
+
 
 if __name__ == "__main__":
     unittest.main()
