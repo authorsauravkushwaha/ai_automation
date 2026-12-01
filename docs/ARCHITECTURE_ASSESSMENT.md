@@ -1,5 +1,105 @@
 # Architecture assessment and roadmap
 
+## Architecture diagram
+
+Current structure as of the December 2026 verification pass (module names are
+real; dotted edge = shared per-request budget):
+
+```mermaid
+flowchart TB
+    subgraph Surface["Owner surfaces"]
+        CLI["CLI — main.py"]
+        GUI["Desktop GUI — interface/main_window.py"]
+        CC["Operational Control Center — interface/control_center.py"]
+    end
+
+    subgraph Root["Composition root"]
+        HA["HinataAssistant — core/assistant.py<br/>Ultron presets · thinking modes · run_scheduled_task"]
+    end
+
+    subgraph Reason["Reasoning layer"]
+        TE["ThinkingEngine — core/reasoning.py<br/>stages · self-consistency · second opinion · confidence"]
+        LLM["LLMManager — core/llm_manager.py<br/>loopback-only Ollama · deadlines · model identity · overflow guard"]
+    end
+
+    subgraph Orchest["Orchestration"]
+        PL["Planner — core/planner.py<br/>request understanding · contracts · bounded DAG"]
+        PM["PermissionManager — core/permissions.py<br/>argument-aware authorization · ContextVar scope · PIN / confirm"]
+        RL["Runtime limits — core/runtime_limits.py<br/>BudgetTracker · CURRENT_BUDGET · GlobalConcurrencyLimiter"]
+        OR["Orchestrator — core/orchestrator.py<br/>DAG waves · per-tool deadlines · idempotency ledger · replan ≤ 5"]
+    end
+
+    subgraph Execute["Execution"]
+        TOOLS["Tool registry — core/tool_registry.py<br/>automation tools: files · dev · web · system"]
+        AR["Agent Runtime 2.0 — agents/<br/>registry · runtime · specialists · project factory"]
+        SBX["IsolatedSandboxRunner — automation/workspace.py<br/>netns / rlimit / job-object backends + socket guard"]
+    end
+
+    subgraph Verify["Verification (independent)"]
+        REV["ReviewAgent — agents/reviewer.py<br/>per-tool evidence contracts"]
+        OBJ["ObjectiveAcceptanceEngine<br/>typed criteria · model critique downgrades only"]
+    end
+
+    subgraph Persist["Persistence — SQLite"]
+        DB[("database/database.py + migrations.py")]
+        MEM["Memory — core/memory.py"]
+        OBS["Observability — core/observability.py<br/>hash-chained audit · signed checkpoints"]
+        SCH["Scheduler — tasks/scheduler.py<br/>bounded schedules · renew · unknown-outcome reconciliation"]
+        CKP["Durable checkpoints — tasks/store.py<br/>attempts · effects · idempotency claims"]
+        VAULT["IdentityVault — core/identity_vault.py<br/>AES-256-GCM envelopes"]
+    end
+
+    subgraph Guard["Security guards (fail-closed)"]
+        NG["net_guards — pinned public connect, no proxy / redirect"]
+        BE["browser_egress — same-origin pinned page egress"]
+        OG["offline_guard — process socket guard"]
+        LP["local_protection — DPAPI / AES-256-GCM"]
+    end
+
+    CLI --> HA
+    GUI --> HA
+    CC --> HA
+    HA --> TE
+    TE <--> LLM
+    HA --> OR
+    OR --> PL
+    PL --> PM
+    PM --> OR
+    RL -.shared per-request budget.-> OR
+    OR --> TOOLS
+    OR --> AR
+    TOOLS --> SBX
+    AR --> REV
+    TOOLS --> REV
+    REV --> OBJ
+    OBJ --> HA
+    HA --> SCH
+    SCH --> OR
+    HA --> MEM
+    HA --> OBS
+    OR --> CKP
+    MEM --> DB
+    OBS --> DB
+    CKP --> DB
+    SCH --> DB
+    HA --> VAULT
+    TOOLS --> NG
+    TOOLS --> BE
+    TOOLS --> OG
+    VAULT --> LP
+```
+
+Invariants the diagram encodes (each regression-tested; see
+[U001_U100_STATUS.md](U001_U100_STATUS.md)): generated plans never grant
+permissions — every consequential action traverses `PermissionManager`; one
+`BudgetTracker` per request is shared across reasoning, orchestration, tools,
+delegation and schedules, and delegation can only shrink it; execution success
+is never reported as objective success — `ReviewAgent` +
+`ObjectiveAcceptanceEngine` gate the objective verdict; all public network
+egress is pinned (validated DNS answered once, numeric connect, no ambient
+proxy, redirect re-validation); persistence is a single local SQLite with
+hash-chained audit and signed checkpoints.
+
 ## Audit of the existing application
 
 HINATA is a Python 3.11+ Windows-oriented desktop/CLI assistant. `main.py`

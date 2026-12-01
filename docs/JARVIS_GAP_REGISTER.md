@@ -14,6 +14,38 @@ This register is intentionally maintained as machine-readable JSON inside this M
 ## Agent Runtime 2.0 update (2026-11-30)
 
 This update supersedes capability-state and limitation statements below where they conflict.
+
+## Verification pass update (2026-12-01)
+
+Re-verified on `main` (base `bace4e4`) with the 36-probe harness, the full
+894-test suite (Qt headless), ruff and mypy. Findings:
+
+- The quality gate was red on `main` (23 ruff + 18 mypy errors); it is now
+  green, and the errors exposed **real latent defects** in the iterative
+  specialist runtime: `HinataAssistant.execute_plan` had lost the
+  `confirmed_plan` keyword the CLI/Web approval paths pass (TypeError on every
+  confirmed plan), `AgentRegistry.executor` was never declared (standalone
+  registries raised AttributeError instead of failing closed),
+  `ResourceLockManager.holder()` did not exist (lock contention crashed), and
+  `AgentExecutor`'s report-cleaners were undefined (the real `plan_iteration`
+  parsing path raised AttributeError on any model output). All fixed and
+  pinned by `tests/test_runtime_v2_regressions.py`, including the first
+  end-to-end run of the iterative loop with a real `AgentExecutor` (no
+  patching).
+- Closed on this branch: **U026** (evidence-gated `TaskScheduler.renew()` +
+  CLI), **U087** (`agentic.retention_days` + `hinata maintenance`), **U094**
+  (bounded desktop shutdown with explicit force-exit), and the Control Center
+  approval-queue / scheduler-status / budget panels (GAP-UX-001 increment).
+- Every U001–U100 row was re-verified against this tree; see
+  [U001_U100_STATUS.md](U001_U100_STATUS.md) for the full register (88
+  fixed-and-verified, 6 partially fixed, 1 fixed-not-fully-validated, 5
+  intentional limitations, 0 open) and
+  [AGENTIC_CAPABILITY_REPORT.md](AGENTIC_CAPABILITY_REPORT.md) for the
+  capability evidence and classification.
+
+## Agent Runtime 2.0 update (2026-11-30)
+
+This update supersedes capability-state and limitation statements below where they conflict.
 The repository now includes persistent iterative specialist assignments, bounded autonomous
 execute-observe-review-replan cycles, startup crash reconciliation, drift-checked file
 compensation, dependency waits, bounded filesystem watch triggers, benchmark persistence and
@@ -176,7 +208,7 @@ they do not claim production-scale autonomy or hardware validation.
     "id": "GAP-AGENT-001",
     "severity": "medium",
     "affected_files": ["hinata/agents/runtime.py", "hinata/agents/registry.py", "hinata/core/orchestrator.py"],
-    "impact": "Persistent, bounded multi-iteration specialist assignments and reviewer handoff now exist; this remains a single-process coordinator, not a distributed team or proof of independent model intelligence.",
+    "impact": "Persistent, bounded multi-iteration specialist assignments and reviewer handoff now exist, and the iterative loop's runtime defects (missing executor declaration, absent report-cleaners, lock-holder crash) were repaired and pinned by end-to-end tests in the December 2026 pass; this remains a single-process coordinator, not a distributed team or proof of independent model intelligence.",
     "proposed_repair": "Validate long-lived recovery, fair per-agent budget allocation, and reviewer evidence quality; preserve central authorization for every proposed action.",
     "tests": ["model report schema", "scope bypass", "cancellation", "iteration persistence", "reviewer rejection and repair"],
     "status": "PARTIAL"
@@ -230,7 +262,7 @@ they do not claim production-scale autonomy or hardware validation.
     "id": "GAP-UX-001",
     "severity": "medium",
     "affected_files": ["hinata/interface/control_center.py", "hinata/interface/main_window.py"],
-    "impact": "Runtime snapshots, signed checkpoints, durable goal-run status, cancellation, and plan approval are exposed through bounded UI/API surfaces, but the requested live task graph, full agent/tool budgets, security state, and complete project/scheduler evidence are not all integrated.",
+    "impact": "Runtime snapshots, signed checkpoints, durable goal-run status, cancellation, and plan approval are exposed through bounded UI/API surfaces; the December 2026 pass additionally bound the durable approval queue (AWAITING_APPROVAL/VERIFYING/PAUSED/WAITING_FOR_DEPENDENCY), full scheduler status (active + parked + watch triggers), and default budget/concurrency state into the Control Center dashboard. Live event streaming and production alerting remain out of scope.",
     "proposed_repair": "Bind remaining operational panels to durable task/project/agent/scheduler evidence and expose pause/cancel/approval state without presenting snapshots as a live event stream.",
     "tests": ["approval exact parameters", "cancel/pause", "accessibility", "no false completion", "runtime snapshot provenance"],
     "status": "PARTIAL"
