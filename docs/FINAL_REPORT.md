@@ -1,0 +1,189 @@
+# HINATA 2.0 — final report (13 items)
+
+Verification pass and transformation close-out, December 2026. Every number is
+from a run performed in this pass unless stated otherwise. Companion docs:
+[U001_U100_STATUS.md](U001_U100_STATUS.md) (register),
+[AGENTIC_CAPABILITY_REPORT.md](AGENTIC_CAPABILITY_REPORT.md) (capabilities +
+classification), [E2E_SCENARIOS.md](E2E_SCENARIOS.md) (scenarios A–G),
+[ARCHITECTURE_ASSESSMENT.md](ARCHITECTURE_ASSESSMENT.md) (diagram),
+[JARVIS_GAP_REGISTER.md](JARVIS_GAP_REGISTER.md) (gaps).
+
+---
+
+## 1. Branch and commit state
+
+- Branch: `arena/f785dde9-ai-automation`, branched from `main` @ `bace4e4`.
+- Commits on this branch (oldest → newest):
+  - `687a2d8` Phase 2 — repair CI quality gate and Agent Runtime 2.0 latent defects.
+  - `b42218d` Phase 3 — close U026, U087, U094; extend the Operational Control Center.
+  - `b44a6d3` Docs — verified U001–U100 register, capability report, gap-register update.
+  - `7b943a1` Docs — architecture diagram (Mermaid) with verified invariants.
+  - (this report + E2E scenarios, same pass.)
+- Working tree: clean at commit time. No replacement project; all changes are in
+  place on the existing codebase.
+
+## 2. Verification of the 100 findings
+
+All U001–U100 were re-verified against current source (not the stale audit).
+Full per-row register with code + test citations: `docs/U001_U100_STATUS.md`.
+
+| Status | Count |
+|---|---:|
+| FIXED_AND_VERIFIED | 88 |
+| PARTIALLY_FIXED | 6 |
+| FIXED_NOT_FULLY_VALIDATED | 1 |
+| INTENTIONAL_LIMITATION | 5 |
+| NOT_REPRODUCED_ON_MAIN | 0 |
+| OPEN | 0 |
+| **Total** | **100** |
+
+The 36 reproduction-class probes were re-run: 27 absent, 8 hit a deliberate
+rejection, 1 stale predicate (U013) re-verified directly — with `max_tool_calls:
+0` the real `_dispatch_tool` is called 0× and the schedule disables.
+
+## 3. Items closed in this effort
+
+- **U013** schedule budget wired end-to-end (verified: 0 real dispatch calls).
+- **U026** evidence-gated `TaskScheduler.renew()` + CLI `--renew`.
+- **U087** `agentic.retention_days` + `hinata maintenance` + startup purge
+  (audit-significant records never purged).
+- **U094** bounded desktop shutdown with explicit force-exit choice.
+- **Control Center** dashboard binds durable approval queue, full scheduler
+  status, and default budget/concurrency (GAP-UX-001 increment).
+- **Agent Runtime 2.0 latent defects** the red gate had hidden: `confirmed_plan`
+  TypeError on confirmed plans, unset `registry.executor`, missing
+  `ResourceLockManager.holder`, undefined `AgentExecutor` report-cleaners —
+  all fixed and pinned by `tests/test_runtime_v2_regressions.py` (15 tests),
+  including the first end-to-end iterative run with a real `AgentExecutor`.
+
+## 4. CI quality gates
+
+- `ruff check hinata tests scripts` → **0 errors**.
+- `mypy hinata` → **0 errors, 102 source files**.
+- On the base `main` the gate had been **red** (23 ruff + 18 mypy errors); it is
+  now green, and the mypy errors exposed the real latent defects in item 3 —
+  the gate was not just silenced, it caught live bugs.
+
+## 5. Agentic transformation and the 7 gaps
+
+Capability inventory with per-row evidence:
+`docs/AGENTIC_CAPABILITY_REPORT.md`. Gap register status:
+
+| Gap | Status | Note |
+|---|---|---|
+| GAP-AGENT-001 | PARTIAL | iterative loop defects repaired + pinned; single-process coordinator, not a distributed team |
+| GAP-PROJECT-001 | PARTIAL | bounded iterate/repair + signed packaging + gated staging; broad language coverage + restartable project memory incomplete |
+| GAP-TASK-001 | PARTIAL | durable checkpoints + lease recovery + unknown-outcome handling; multi-instance guarantees incomplete |
+| GAP-MODEL-001 | PARTIAL | role routing + persisted benchmarks; real-model measurements opt-in |
+| GAP-UX-001 | PARTIAL | approval queue + scheduler + budgets bound into Control Center; no live event stream |
+| GAP-SECURITY-001 | **OPEN** | process socket guard does not prove an OS-wide network boundary for every native child (needs Windows Firewall/Sandbox acceptance) |
+| GAP-HARDWARE-001 | **OPEN** | physical mic/speaker/display + Windows desktop not validated by portable tests |
+
+The two OPEN gaps are precisely the target-hardware/real-model items that cannot
+be completed on this Linux box; they are labeled OPEN, not closed-implied.
+
+## 6. Architecture diagram
+
+Added to `docs/ARCHITECTURE_ASSESSMENT.md` (Mermaid). Maps real module names to
+roles and encodes the regression-tested invariants: central authorization, one
+shared per-request budget (delegation can only shrink it), independent
+verification, pinned egress, hash-chained audit + signed checkpoints.
+
+## 7. E2E scenarios A–G
+
+`docs/E2E_SCENARIOS.md`. Each scenario is mapped to a real driving command, the
+pinning tests, and evidence captured this pass:
+
+- **A** offline first-run + honest status — run live (`hinata status`).
+- **B** approved bounded plan execution — pinned (`test_task_checkpoints`, `test_dispatch_authorization`).
+- **C** bounded schedule lifecycle — run live (add → tick → state) + pinned (renew suite).
+- **D** bounded iterative specialist + reviewer — pinned (`test_agent_runtime_v2`, `test_agents_and_verification`, `test_agent_goals`).
+- **E** crash recovery without replay — pinned (`test_task_checkpoints` crash/interrupt/cancel).
+- **F** fail-closed offline + egress — run live (URL policy: loopback/RFC1918/link-local/hex/dotted-octal all refused) + pinned.
+- **G** project factory release pipeline — pinned (`test_agent_runtime_v2`, `test_agents_and_verification`).
+
+NOT_RUN here (stated, not implied): Windows desktop control, physical audio,
+and live real-model runs.
+
+## 8. Test quality gate (counts)
+
+- Full portable suite, run this pass: **894 tests, 0 failures, 18 skipped**
+  (Qt headless via the repo's `qt-shim`). Without Qt: **894 tests, 73 skipped**.
+- 27 new regression tests added this effort: 15 in
+  `test_runtime_v2_regressions.py`, 11 in
+  `test_scheduler_renew_retention_shutdown.py`, 1 control-center binding test in
+  `test_gui.py`.
+- Opt-in real-model harness present: `scripts/evaluate_ultron_local.py` with
+  versioned corpora (`evals/`); a real Qwen 0.5B run is documented with honest
+  results (no improvement claimed).
+
+## 9. Documentation delivered (18 topics)
+
+1. `U001_U100_STATUS.md` — 100-row verified register.
+2. `AGENTIC_CAPABILITY_REPORT.md` — capabilities + classification.
+3. `E2E_SCENARIOS.md` — scenarios A–G.
+4. `ARCHITECTURE_ASSESSMENT.md` — assessment + architecture diagram.
+5. `JARVIS_GAP_REGISTER.md` — 7-gap register, December update.
+6. `SECURITY.md` — security model and threat boundaries.
+7. `OFFLINE_ISOLATION.md` — sandbox backends, honest scoping.
+8. `ULTRON_MODE.md` — Ultron presets and autonomy.
+9. `ULTRON_PLATFORM_VALIDATION.md` — real-model validation.
+10. `ULTRON_QUALITY.md` / `ULTRON_WEAKNESS_AUDIT.md` / `ULTRON_REMEDIATION.md` — audit trail.
+11. `WEAKNESS_AUDIT.md` / `WEAKNESS_AUDIT_ROUND_2.md` — weakness audits.
+12. `REMEDIATION_LOG.md` — remediation history.
+13. `THINKING_LAYER.md` — reasoning stages and confidence.
+14. `WEB_AUTOMATION.md` — guarded browser egress.
+15. `STAGE_STATUS.md` — stage/phase status.
+16. `CAPABILITY_CATALOGUE_AUDIT.md` / `AGENTIC_AI_AUDIT.md` — capability audits.
+17. `INSTALL_WINDOWS.md` — Windows setup.
+18. `SUPER_POWERS.md` / `THIRD_PARTY_NOTICES.md` — extras and notices.
+
+## 10. System classification (evidence-based)
+
+**Bounded Agentic AI System.** Persistent, observable, budgeted agentic
+execution with central authorization, independent verification, and durable
+recovery — all regression-tested on the portable core. Below "reliable
+autonomous agent for defined workflows" (which would require the target-hardware
+and real-model validations that are NOT_RUN here), and not a general-purpose
+autonomous agent.
+
+## 11. What is NOT claimed
+
+- No general-purpose autonomy; owner-scoped, bounded objectives only.
+- No multi-model independent intelligence; roles may resolve to the same local
+  model (identity recorded, correlated-role warnings surfaced, diversity not
+  promised).
+- No OS-level isolation; the Python socket guard and per-process sandbox
+  backends are reported by their actual name.
+- No hardware/real-model validation claims; those are NOT_RUN here.
+- No "human-level reasoning"; confidence is a deterministic heuristic, not a
+  calibrated probability.
+- Mocked tool results are never presented as real-model intelligence; tool
+  success is never presented as objective success.
+
+## 12. Remaining items (honest, not hidden)
+
+- **6 PARTIALLY_FIXED findings:** U019, U050, U073, U081, U092, U096 — each with
+  a stated boundary in the register (e.g. generic objectives need human review;
+  no external audit witness; encryption opt-in by design).
+- **1 FIXED_NOT_FULLY_VALIDATED:** U012 (hardware-aware thinking defaults
+  implemented; real low-memory hardware benchmark NOT_RUN).
+- **5 INTENTIONAL_LIMITATION:** U018, U034, U070, U074, U099 — documented design
+  boundaries, not defects.
+- **2 OPEN gaps:** GAP-SECURITY-001, GAP-HARDWARE-001 — both require
+  target-hardware / Windows acceptance.
+
+## 13. Recommended next steps (prioritized)
+
+1. **Windows target acceptance** (closes GAP-HARDWARE-001, GAP-SECURITY-001):
+   run the opt-in UI-Automation, audio, and Firewall/Sandbox scenarios on a real
+   Windows 11 machine and record evidence.
+2. **Real-model quality benchmark** on the owner's hardware (advances
+   GAP-MODEL-001): run `scripts/evaluate_ultron_local.py` with a preloaded model
+   and compare modes on the versioned corpus.
+3. **Multi-instance scheduling guarantees** (advances GAP-TASK-001): close
+   cross-process claim/reconciliation gaps.
+4. **Broaden project-factory language coverage + restartable project memory**
+   (advances GAP-PROJECT-001).
+5. **Live event streaming** for the Control Center if a live (not snapshot)
+   surface is desired (advances GAP-UX-001) — currently out of scope by design.

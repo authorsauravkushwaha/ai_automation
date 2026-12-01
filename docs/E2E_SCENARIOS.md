@@ -1,0 +1,191 @@
+# E2E scenarios A–G
+
+End-to-end scenarios for HINATA 2.0, each mapped to (a) the real command that
+drives it, (b) the regression tests that pin it, and (c) the evidence captured
+on this machine (Linux, Python 3.11.2). Live runs were executed in isolated
+temp data dirs / against the real in-process security functions; nothing here
+requires network. Scenarios whose target is the Windows desktop or a real local
+model are marked **NOT_RUN** on this machine rather than implied.
+
+**Shared evidence:** full portable suite green this pass — **894 tests, 0
+failures, 18 skipped** (Qt headless). `ruff` 0, `mypy` 0 (102 files).
+
+---
+
+## A — Offline first-run and honest status
+
+**Proves:** the app boots offline, reports *requested vs effective* state, and
+never overstates model readiness.
+
+**Drive it:** `hinata status` (read-only).
+
+**Captured live (this pass):**
+```
+hinata --no-llm status
+{ "version": "0.1.0", "schema_version": 9,
+  "autonomy_mode": "LOW_RISK_AUTONOMY",
+  "thinking": { "mode": "quick", "label": "Quick", ... },
+  "allowed_roots": ["/home/user/Desktop", "/home/user/Documents", "/home/user/Downloads"], ... }
+```
+Status surfaces requested/persisted/effective thinking and autonomy separately,
+and `model_readiness` distinguishes *configured* from *probed-ready* (a live
+bounded Ollama probe) — an endpoint is never reported ready without a probe.
+
+**Pinned by:** `tests/test_cli.py`, `tests/test_ultron_automation.py`
+(model-readiness + explicit-policy precedence).
+
+**Boundary:** readiness probe is bounded (seconds), not a full health suite.
+
+## B — Approved bounded plan execution
+
+**Proves:** a plan is a proposal; execution authority stays with the permission
+manager; approval is bound to the exact displayed steps and cannot be reused or
+applied to a modified plan.
+
+**Drive it:** `hinata goal "..."` (propose) → owner approves the exact steps →
+orchestrator runs the DAG → independent reviewer verifies.
+
+**Pinned by:** `tests/test_task_checkpoints.py`
+- `test_approval_checkpoints_and_replay_prevention` — atomic claim, same task ID not reusable.
+- `test_modified_plan_cannot_claim_approval` — approval bound to displayed steps.
+- `test_expired_approval_blocks_resume`, `test_failure_stops_subsequent_steps_and_records_failure`.
+- `tests/test_dispatch_authorization.py` — generated plans never self-authorize; ContextVar scope.
+
+**Captured:** suite green this pass.
+
+**Boundary:** consequential actions pause for the owner under the default
+`LOW_RISK_AUTONOMY`; only declared safe tools auto-run.
+
+## C — Bounded schedule lifecycle
+
+**Proves:** schedules are bounded (runs, expiry, budgets), tick durably, and
+renewal is evidence-gated (an `unknown_outcome` is refused until the owner
+reconciles).
+
+**Drive it:** `hinata schedule --add NAME --request "..."`, `--tick`, `--renew ID`.
+
+**Captured live (this pass, isolated temp DB):**
+```
+1. schedule --add "probe job" --request "system info"
+   → { "schedule_id": "b5b20aa8b9b1", "title": "probe job" }        (SUGGEST_ONLY)
+2. schedule --tick
+   → executed_jobs: [ { "schedule_id": "b5b20aa8b9b1",
+                        "status": "completed", "task_id": "" } ]    (no tool dispatch)
+3. schedule  (state after tick)
+   → run_count: 1, enabled: 1, interval_seconds: 300, max_runs: 10,
+     expires_epoch: <now + 30d>, requires_online: 0
+```
+The zero-tool-budget variant blocks real dispatch entirely
+(`status=blocked`, `_dispatch_tool` called 0×) — see U013.
+
+**Pinned by:** `tests/test_ultron_remediation.py`
+(`test_scheduled_zero_tool_budget_blocks_dispatch`, deadline-park, false-success
+no-renew), `tests/test_scheduler_renew_retention_shutdown.py` (evidence-gated
+`renew()`, retention purge).
+
+**Boundary:** always-on requires foreground `--watch` or an owner-installed OS
+integration; no silent service install.
+
+## D — Bounded iterative specialist with independent reviewer
+
+**Proves:** delegation is bounded (scope, depth, budget), actions are
+centrally authorized, and a reviewer can reject and force bounded repair —
+success is never reported as objective success.
+
+**Drive it:** `hinata specialist "..."`.
+
+**Pinned by:**
+- `tests/test_agent_runtime_v2.py` — registry, depth/cycle limits, per-agent budgets, persisted iterations, reviewer handoff.
+- `tests/test_agents_and_verification.py` — per-tool evidence contracts, `REVIEW_REJECTED` → repair, `ObjectiveAcceptanceEngine` (downgrades only).
+- `tests/test_agent_goals.py` — typed objective acceptance.
+
+**Captured:** suite green this pass.
+
+**Boundary:** single-process coordinator, not a distributed team; repair quality
+bounded by the configured local model; generic objectives without typed
+criteria remain human-review territory.
+
+## E — Crash recovery without replay
+
+**Proves:** a crash mid-execution parks uncertain state, verified steps are
+skipped, unverified remainders are not replayed, and unknown outcomes require
+owner reconciliation.
+
+**Drive it:** `hinata reconcile` (park interrupted schedules/tasks) and
+`hinata compensate TASK_ID` (drift-checked, declared-reversible effects only).
+
+**Pinned by:** `tests/test_task_checkpoints.py`
+- `test_process_crash_after_side_effect_keeps_uncertain_checkpoint`
+- `test_interrupted_running_step_never_replayed_on_restart`
+- `test_verified_interrupted_step_is_skipped_and_approved_remainder_runs`
+- `test_reconciled_not_applied_deduplicated_step_is_safely_retried`
+- `test_stop_during_final_action_is_cancelled_even_if_action_succeeds`
+
+**Captured:** suite green this pass.
+
+**Boundary:** compensation covers only declared reversible local file/folder/
+workspace operations; unknown outcomes are never auto-replayed.
+
+## F — Fail-closed offline and egress hardening
+
+**Proves:** public egress is pinned (DNS answered once, validated whole,
+numeric connect, no ambient proxy, redirect re-validation), private/loopback is
+refused, browser egress is same-origin and budgeted, and dev-tool test runs are
+sandboxed.
+
+**Drive it:** any public web search/fetch, `hinata web`, or a dev `run_tests`.
+
+**Captured live (this pass, real `is_safe_public_url` / loopback check, no network):**
+```
+public https        safe_public=True   loopback=False
+loopback (refuse)   safe_public=False  loopback=True
+private RFC1918     safe_public=False  loopback=False
+link-local (meta)   safe_public=False  loopback=False
+hex-IP spelling     safe_public=False  loopback=False
+dotted-octal        safe_public=False  loopback=False
+```
+Cloud-metadata (169.254.169.254) and non-decimal IP spellings are refused —
+the classic SSRF/rebinding vectors.
+
+**Pinned by:** `tests/test_offline_linux.py` (socket guard, bounded rings),
+`tests/test_coding_rag_and_security.py` (pinned connect, no proxy),
+`tests/test_web_automation_parsing.py` (DNS pinning),
+`tests/test_hands_free_and_browser.py` + opt-in `tests/test_real_guarded_browser.py`
+(same-origin `guarded_page`), `tests/test_code_inspection.py` (sandboxed
+`run_tests`, traversal bounds).
+
+**Boundary:** page-level containment, not an OS firewall for native Chromium;
+the isolation backend is reported by its actual name, never overclaimed.
+
+## G — Project factory release pipeline
+
+**Proves:** a bounded project is scaffolded, built/tested/iterated, and shipped
+as a reproducible, signed, SBOM-attested artifact with gated staging and
+conditional rollback.
+
+**Drive it:** `hinata project ...`.
+
+**Pinned by:** `tests/test_agent_runtime_v2.py` (project factory iterate/repair
+rounds, reproducible tar, CycloneDX SBOM, Ed25519 provenance),
+`tests/test_agents_and_verification.py` (release signature verification, gated
+local or pinned-SSH staging, digest-verified activation, rollback).
+
+**Captured:** suite green this pass.
+
+**Boundary:** initial generation is scaffold/template-based; public
+registry/deploy remains owner-approved; arbitrary-language compiler coverage is
+not guaranteed.
+
+---
+
+## Not runnable on this machine (NOT_RUN, stated not implied)
+
+| Item | Why | Where it is validated |
+|---|---|---|
+| Windows UI Automation / desktop control | requires Windows + a logged-in desktop | target-hardware acceptance (GAP-HARDWARE-001) |
+| Microphone / speaker I/O | requires physical audio hardware | target-hardware acceptance |
+| Real local-model quality (E2E A/D with a live Ollama model) | requires a preloaded local model | `scripts/evaluate_ultron_local.py` opt-in harness; `docs/ULTRON_PLATFORM_VALIDATION.md` |
+| Physical-hardware low-memory profile (U012) | requires the target device | Scenario F in the platform-validation doc |
+
+Passing the portable 894-test suite is presented as evidence for the portable
+core only; it is not presented as evidence for the rows above.
