@@ -249,8 +249,8 @@ kernel-enforced limits (fresh child per cell, `RLIMIT_AS` cap + 1-core
 affinity, real TinyLlama model, one short completion):
 ```
 host detection: 3.8 GB / 2 CPUs -> conservative_cpu  (correct on a low-RAM host)
-1536 MB:  conservative PASS (peak 428.7 MB)   balanced  PASS (peak 480.9 MB)
-1024 MB:  conservative PASS (peak 428.7 MB)   balanced  FAIL (MemoryError, 500 MiB KV alloc)
+1536 MB:  conservative PASS (peak 428.8 MB)   balanced  PASS (peak 480.8 MB)
+1024 MB:  conservative PASS (peak 428.9 MB)   balanced  FAIL (MemoryError, 500 MiB KV alloc)
  512 MB:  conservative FAIL (allocator abort)  balanced  FAIL (llama_context creation)
 ```
 The conservative default — the profile detection actually picks on this
