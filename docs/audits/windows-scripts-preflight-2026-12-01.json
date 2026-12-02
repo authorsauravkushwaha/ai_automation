@@ -1,0 +1,121 @@
+{
+  "schema": "hinata.windows-script-preflight/v1",
+  "generated_utc": "2026-12-02T16:24:55Z",
+  "checks": [
+    {
+      "id": "files:present",
+      "status": "PASS",
+      "detail": "all three Windows-acceptance files present",
+      "evidence": null
+    },
+    {
+      "id": "ascii:windows_isolation_acceptance.ps1",
+      "status": "PASS",
+      "detail": "pure ASCII",
+      "evidence": null
+    },
+    {
+      "id": "ascii:hardware_acceptance.ps1",
+      "status": "PASS",
+      "detail": "pure ASCII",
+      "evidence": null
+    },
+    {
+      "id": "requires51:windows_isolation_acceptance.ps1",
+      "status": "PASS",
+      "detail": "#requires -Version 5.1",
+      "evidence": null
+    },
+    {
+      "id": "requires51:hardware_acceptance.ps1",
+      "status": "PASS",
+      "detail": "#requires -Version 5.1",
+      "evidence": null
+    },
+    {
+      "id": "parse:windows_isolation_acceptance.ps1",
+      "status": "PASS",
+      "detail": "grammar clean apart from 2 instance(s) of live-verified grammar limitations (switch default clause / static-call numeric suffix); every other span parses clean",
+      "evidence": {
+        "total_error_spans": 2,
+        "classified_grammar_limitations": 2,
+        "unclassified": [],
+        "classified_detail": [
+          "line 45: static_call_numeric_suffix near 'MB'",
+          "line 189: switch_default_clause near '{ 2 } default'"
+        ]
+      }
+    },
+    {
+      "id": "parse:hardware_acceptance.ps1",
+      "status": "PASS",
+      "detail": "grammar clean apart from 3 instance(s) of live-verified grammar limitations (switch default clause / static-call numeric suffix); every other span parses clean",
+      "evidence": {
+        "total_error_spans": 3,
+        "classified_grammar_limitations": 3,
+        "unclassified": [],
+        "classified_detail": [
+          "line 47: static_call_numeric_suffix near 'MB'",
+          "line 174: static_call_numeric_suffix near 'MB'",
+          "line 228: switch_default_clause near '{ 2 } default'"
+        ]
+      }
+    },
+    {
+      "id": "templates:extracted",
+      "status": "PASS",
+      "detail": "probe, python driver, and .wsb templates extracted",
+      "evidence": null
+    },
+    {
+      "id": "templates:probe_ps",
+      "status": "PASS",
+      "detail": "rendered probe parses clean; native TcpClient, no Python",
+      "evidence": {
+        "syntax_errors": 0,
+        "native_probe": true
+      }
+    },
+    {
+      "id": "templates:driver_py",
+      "status": "PASS",
+      "detail": "rendered driver parses clean (ast); IsolatedSandboxRunner.run_command resolvable",
+      "evidence": {
+        "ast_ok": true,
+        "runner_resolvable": true
+      }
+    },
+    {
+      "id": "templates:wsb_xml",
+      "status": "PASS",
+      "detail": "Workspace root, 1 MappedFolder, Launch present=True; embedded probe: embedded sandbox probe parses clean",
+      "evidence": {
+        "xml_ok": true,
+        "embedded_ps_ok": true
+      }
+    },
+    {
+      "id": "generator:wsb_executed",
+      "status": "PASS",
+      "detail": "build_config executed; XML validated",
+      "evidence": {
+        "mapped_folders": 6,
+        "networking": "Disable"
+      }
+    },
+    {
+      "id": "invariants:isolation",
+      "status": "PASS",
+      "detail": "cleanup in finally, fixed rule name, schema, native probe, exit mapping",
+      "evidence": null
+    },
+    {
+      "id": "invariants:hardware",
+      "status": "PASS",
+      "detail": "schema, owner-results merge, manual scenarios, UIA check, exit mapping",
+      "evidence": null
+    }
+  ],
+  "verdict": "PASS",
+  "not_run": []
+}

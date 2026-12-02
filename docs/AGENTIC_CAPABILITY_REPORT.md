@@ -6,12 +6,15 @@ code and tests; where a capability is bounded or unvalidated on this machine,
 that is stated instead of implied. A class name, UI button, configuration flag
 or documentation sentence is not treated as evidence.
 
-**Validation environment:** Linux, Python 3.11.2, 912-test portable suite
+**Validation environment:** Linux, Python 3.11.2, 917-test portable suite
 (0 failures, 14 skipped with Qt headless / 69 without), ruff/mypy clean.
-Real-model, Windows-target and physical-hardware acceptance are
-**NOT_RUN** in this environment and are flagged per row; each is closable
-with a single documented command on the target machine
-(see `docs/OFFLINE_ISOLATION.md`, "Target-machine acceptance").
+The real-model acceptance path and the low-memory hardware benchmark were
+**executed** in this environment (real TinyLlama model; reports in
+`docs/audits/`). Only the Windows-only *execution* of the isolation and
+hardware acceptance scripts remains **NOT_RUN** here; both scripts are
+preflight-verified by `scripts/verify_windows_scripts.py` (real PowerShell
+grammar) and each is closable with a single documented command on the target
+machine (see `docs/OFFLINE_ISOLATION.md`, "Target-machine acceptance").
 
 ## Capability inventory
 

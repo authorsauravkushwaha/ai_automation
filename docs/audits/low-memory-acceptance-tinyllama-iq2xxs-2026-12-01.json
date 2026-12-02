@@ -1,0 +1,121 @@
+{
+  "schema": "hinata.low-memory-acceptance/v1",
+  "generated_utc": "2026-12-02T16:24:33Z",
+  "host": {
+    "os": "Linux-6.1.158+-x86_64-with-glibc2.36",
+    "logical_cpus": 2,
+    "total_ram_gb": 3.8,
+    "available_ram_gb": 1.7,
+    "recommended_profile": "conservative_cpu",
+    "recommended_context_tokens": 2048,
+    "boundary": "detection reads host capacity (sysconf); an rlimit cap imposed on benchmark children is invisible to it"
+  },
+  "model": {
+    "path": "/tmp/model/tinyllama-1.1b-chat-iq2xxs.gguf",
+    "sha256": "9ee11adf737960ff06123d5c4fba24d12c5b05ba460a7afa88950fbf2b61add0",
+    "mode": "llama_cpp real inference"
+  },
+  "enforcement": {
+    "mechanism": "RLIMIT_AS per child + CPU affinity to 1 core",
+    "boundary": "RLIMIT_AS caps virtual address space (stricter than physical RAM exhaustion); the OOM-killer path of a physically low-RAM device is NOT reproduced here"
+  },
+  "cells": [
+    {
+      "cap_mb": 1536,
+      "profile": "conservative_cpu",
+      "context_tokens": 2048,
+      "threads": 1,
+      "max_tokens": 16,
+      "ok": true,
+      "model": "llama_cpp",
+      "peak_rss_mb": 428.8,
+      "load_seconds": 0.16,
+      "inference_seconds": 1.91,
+      "error": null,
+      "text_preview": "Count from 1 to 4 using a for loop.\n\nHere'",
+      "child_returncode": 0
+    },
+    {
+      "cap_mb": 1536,
+      "profile": "balanced",
+      "context_tokens": 4096,
+      "threads": 1,
+      "max_tokens": 16,
+      "ok": true,
+      "model": "llama_cpp",
+      "peak_rss_mb": 480.8,
+      "load_seconds": 0.2,
+      "inference_seconds": 2.0,
+      "error": null,
+      "text_preview": "Count from 1 to 4 using a for loop.\n\nHere'",
+      "child_returncode": 0
+    },
+    {
+      "cap_mb": 1024,
+      "profile": "conservative_cpu",
+      "context_tokens": 2048,
+      "threads": 1,
+      "max_tokens": 16,
+      "ok": true,
+      "model": "llama_cpp",
+      "peak_rss_mb": 428.9,
+      "load_seconds": 0.17,
+      "inference_seconds": 1.91,
+      "error": null,
+      "text_preview": "Count from 1 to 4 using a for loop.\n\nHere'",
+      "child_returncode": 0
+    },
+    {
+      "cap_mb": 1024,
+      "profile": "balanced",
+      "context_tokens": 4096,
+      "threads": 1,
+      "max_tokens": 16,
+      "ok": false,
+      "model": "absent",
+      "peak_rss_mb": 474.8,
+      "load_seconds": null,
+      "inference_seconds": null,
+      "error": "MemoryError: Unable to allocate 500. MiB for an array with shape (4096, 32000) and data type float32",
+      "child_returncode": 0
+    },
+    {
+      "cap_mb": 512,
+      "profile": "conservative_cpu",
+      "context_tokens": 2048,
+      "ok": false,
+      "error": "child exited -6: 8fa7]\n/lib/x86_64-linux-gnu/libc.so.6(+0x2724a)[0x7f37c68d124a]\n/lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x85)[0x7f37c68d1305]\n/home/user/ai_automation/.venv/bin/python(_start+0x21)[0x628e41]"
+    },
+    {
+      "cap_mb": 512,
+      "profile": "balanced",
+      "context_tokens": 4096,
+      "threads": 1,
+      "max_tokens": 16,
+      "ok": false,
+      "model": "absent",
+      "peak_rss_mb": 370.3,
+      "load_seconds": null,
+      "inference_seconds": null,
+      "error": "ValueError: Failed to create llama_context",
+      "child_returncode": 0
+    }
+  ],
+  "checks": {
+    "detection_consistent": true,
+    "conservative_fit_caps": [
+      1024,
+      1536
+    ],
+    "balanced_fail_caps": [
+      512,
+      1024
+    ],
+    "same_cap_split": [
+      1024
+    ],
+    "ladder_discriminative": true
+  },
+  "problems": [],
+  "verdict": "PASS"
+}

@@ -8,6 +8,7 @@ that the scripts never install anything on the owner's machine.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -156,6 +157,86 @@ class UltronAcceptanceVerdictTests(unittest.TestCase):
         # Every row must carry the real per-case model identity:
         for row in data["results"]:
             self.assertIn("@127.0.0.1", row["model_identity"])
+
+
+PREFLIGHT_PY = ROOT / "scripts" / "verify_windows_scripts.py"
+LOW_MEMORY_PY = ROOT / "scripts" / "low_memory_acceptance.py"
+PREFLIGHT_REPORT = ROOT / "docs/audits/windows-scripts-preflight-2026-12-01.json"
+LOW_MEMORY_REPORT = ROOT / "docs/audits/low-memory-acceptance-tinyllama-iq2xxs-2026-12-01.json"
+
+
+class WindowsPreflightTests(unittest.TestCase):
+    """The Windows acceptance scripts can only *run* on Windows; the preflight
+    verifies everything else (grammar parse, embedded templates, .wsb XML,
+    cleanup invariants) anywhere. Pin that contract and the archived result."""
+
+    def test_preflight_script_exists_and_documents_schema(self) -> None:
+        self.assertTrue(PREFLIGHT_PY.is_file())
+        text = PREFLIGHT_PY.read_text(encoding="utf-8")
+        self.assertIn("hinata.windows-script-preflight/v1", text)
+        self.assertIn("tree-sitter-powershell", text)
+
+    def test_preflight_runs_and_passes(self) -> None:
+        # Runs with whatever python is active: with the PowerShell grammar the
+        # parse checks are live; without it they degrade to NOT_RUN (never FAIL),
+        # so the structural verdict must still be PASS.
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "preflight.json"
+            proc = subprocess.run(
+                [sys.executable, str(PREFLIGHT_PY), "--out", str(out)],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            data = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(data["schema"], "hinata.windows-script-preflight/v1")
+            self.assertEqual(data["verdict"], "PASS")
+            statuses = {c["id"]: c["status"] for c in data["checks"]}
+            self.assertNotIn("FAIL", set(statuses.values()))
+            for required in (
+                "files:present", "templates:extracted", "generator:wsb_executed",
+                "invariants:isolation", "invariants:hardware",
+            ):
+                self.assertEqual(statuses.get(required), "PASS", required)
+
+    def test_preflight_report_is_archived(self) -> None:
+        self.assertTrue(PREFLIGHT_REPORT.is_file())
+        data = json.loads(PREFLIGHT_REPORT.read_text(encoding="utf-8"))
+        self.assertEqual(data["schema"], "hinata.windows-script-preflight/v1")
+        self.assertEqual(data["verdict"], "PASS")
+        self.assertNotIn("FAIL", {c["status"] for c in data["checks"]})
+
+
+class LowMemoryAcceptanceTests(unittest.TestCase):
+    """U012 hardware-aware defaults: the conservative profile must actually run
+    where an aggressive one does not, under kernel-enforced (RLIMIT_AS + 1 core)
+    limits. Pin the contract and the archived result."""
+
+    def test_low_memory_script_exists_and_documents_contract(self) -> None:
+        self.assertTrue(LOW_MEMORY_PY.is_file())
+        text = LOW_MEMORY_PY.read_text(encoding="utf-8")
+        self.assertIn("hinata.low-memory-acceptance/v1", text)
+        self.assertIn("RLIMIT_AS", text)
+        self.assertIn("sched_setaffinity", text)
+        # The honest boundary must be stated, not implied:
+        self.assertIn("OOM-killer", text)
+
+    def test_low_memory_report_is_archived(self) -> None:
+        self.assertTrue(LOW_MEMORY_REPORT.is_file())
+        data = json.loads(LOW_MEMORY_REPORT.read_text(encoding="utf-8"))
+        self.assertEqual(data["schema"], "hinata.low-memory-acceptance/v1")
+        self.assertEqual(data["verdict"], "PASS")
+        self.assertIn("RLIMIT_AS", data["enforcement"]["mechanism"])
+        self.assertIn("OOM-killer", data["enforcement"]["boundary"])
+        self.assertTrue(data["checks"]["detection_consistent"])
+        self.assertTrue(data["checks"]["ladder_discriminative"])
+        # Conservative fit at a cap where balanced did not:
+        self.assertTrue(data["checks"]["same_cap_split"])
+        for cell in data["cells"]:
+            for key in ("cap_mb", "profile", "context_tokens", "ok"):
+                self.assertIn(key, cell)
 
 
 if __name__ == "__main__":

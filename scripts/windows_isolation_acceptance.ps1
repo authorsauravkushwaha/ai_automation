@@ -84,8 +84,9 @@ try {
         foreach ($target in @(@("1.1.1.1", 53), @("127.0.0.1", 1))) {
             $script = Join-Path $DataDir ("probe_{0}.ps1" -f [guid]::NewGuid().ToString("N").Substring(0,8))
             @"
-`$made = & { try { `$c = New-Object Net.Sockets.TcpClient; `$iar = `$c.BeginConnect('{0}', {1}, `$null, `$null); `$ok = `$iar.AsyncWaitHandle.WaitOne(3000, `$false); if (`$ok -and `$c.Connected) { `$c.EndConnect(`$iar); `$c.Close(); exit 0 }; `$c.Close(); exit 1 } catch { exit 1 } }
-if (& `$made) {{ Write-Output CONNECTED; exit 1 }} else {{ Write-Output BLOCKED; exit 0 }}
+`$made = $false
+try { `$c = New-Object Net.Sockets.TcpClient; `$iar = `$c.BeginConnect('{0}', {1}, `$null, `$null); `$ok = `$iar.AsyncWaitHandle.WaitOne(3000, `$false); if (`$ok -and `$c.Connected) { `$c.EndConnect(`$iar); `$made = $true }; `$c.Close() } catch { }
+if (`$made) {{ Write-Output CONNECTED; exit 1 }} else {{ Write-Output BLOCKED; exit 0 }}
 "@ -f $target[0], $target[1] | Set-Content -Path $script -Encoding ASCII
             $py = @"
 import sys, json
@@ -128,7 +129,7 @@ print(json.dumps(r))
             $wsbXml = @"
 <Workspace>
   <MappedFolder DisplayName="Data" Source="$DataDir" Destination="C:\hinata-accpt" ReadWrite="true" />
-  <Launch Command="cmd.exe" Arguments="/c powershell -NoProfile -Command `"& { try { `$c = New-Object Net.Sockets.TcpClient; `$iar = `$c.BeginConnect('1.1.1.1', 53, `$null, `$null); `$ok = `$iar.AsyncWaitHandle.WaitOne(3000, `$false); if (`$ok -and `$c.Connected) { `$c.EndConnect(`$iar); `$c.Close(); 'CONNECTED' | Out-File 'C:\hinata-accpt\sandbox_probe.txt' }; `$c.Close(); if (-not (Test-Path 'C:\hinata-accpt\sandbox_probe.txt')) { 'BLOCKED' | Out-File 'C:\hinata-accpt\sandbox_probe.txt' } } catch { 'BLOCKED' | Out-File 'C:\hinata-accpt\sandbox_probe.txt'`"}" WorkingDirectory="C:\hinata-accpt" />
+  <Launch Command="cmd.exe" Arguments="/c powershell -NoProfile -Command &quot;&amp; { try { `$c = New-Object Net.Sockets.TcpClient; `$iar = `$c.BeginConnect('1.1.1.1', 53, `$null, `$null); `$ok = `$iar.AsyncWaitHandle.WaitOne(3000, `$false); if (`$ok -and `$c.Connected) { `$c.EndConnect(`$iar); `$c.Close(); 'CONNECTED' | Out-File 'C:\hinata-accpt\sandbox_probe.txt' }; `$c.Close(); if (-not (Test-Path 'C:\hinata-accpt\sandbox_probe.txt')) { 'BLOCKED' | Out-File 'C:\hinata-accpt\sandbox_probe.txt' } } catch { 'BLOCKED' | Out-File 'C:\hinata-accpt\sandbox_probe.txt'} }&quot;" WorkingDirectory="C:\hinata-accpt" />
 </Workspace>
 "@
             Set-Content -Path $wsb -Value $wsbXml -Encoding UTF8
@@ -175,7 +176,7 @@ finally {
     if ($firewallRuleCreated) {
         & netsh advfirewall firewall delete rule "name=$ruleName" | Out-Null
         $leftover = & netsh advfirewall firewall show rule "name=$ruleName" | Select-String -SimpleMatch "Rule Name"
-        $report.tests += [ordered]@{ id = "firewall_cleanup"; backend = "windows_firewall"; probes = @([ordered]@{ target = "rule removal"; expected = "removed"; observed = $(if ($leftover) { "STILL PRESENT" } else { "removed" }); blocked = [bool]($leftover) }) }; verdict = "info"; note = "temporary rule removal verification" }
+        $report.tests += [ordered]@{ id = "firewall_cleanup"; backend = "windows_firewall"; probes = @([ordered]@{ target = "rule removal"; expected = "removed"; observed = $(if ($leftover) { "STILL PRESENT" } else { "removed" }); blocked = [bool]($leftover) }); verdict = "info"; note = "temporary rule removal verification" }
     }
 }
 

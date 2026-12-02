@@ -7,7 +7,7 @@ temp data dirs / against the real in-process security functions; nothing here
 requires network. Scenarios whose target is the Windows desktop or a real local
 model are marked **NOT_RUN** on this machine rather than implied.
 
-**Shared evidence:** full portable suite green this pass — **912 tests, 0
+**Shared evidence:** full portable suite green this pass — **917 tests, 0
 failures, 14 skipped** (Qt headless). `ruff` 0, `mypy` 0 (102 files).
 
 ---
@@ -206,10 +206,10 @@ not guaranteed.
 
 | Item | Why | Where it is validated (one command each) |
 |---|---|---|
-| Windows network isolation (job object / Sandbox / firewall) | requires a Windows machine | `powershell -File scripts\windows_isolation_acceptance.ps1` → `evidence\windows_isolation_acceptance_*.json` (GAP-SECURITY-001) |
-| Windows UI Automation / desktop control + physical audio | requires Windows + a logged-in desktop + audio hardware | `powershell -File scripts\hardware_acceptance.ps1` (+ `owner_results.json` for the two manual scenarios) → `evidence\hardware_acceptance_*.json` (GAP-HARDWARE-001) |
+| Windows network isolation (job object / Sandbox / firewall) | requires a Windows machine (script now preflight-verified — see note below) | `powershell -File scripts\windows_isolation_acceptance.ps1` → `evidence\windows_isolation_acceptance_*.json` (GAP-SECURITY-001) |
+| Windows UI Automation / desktop control + physical audio | requires Windows + a logged-in desktop + audio hardware (script now preflight-verified — see note below) | `powershell -File scripts\hardware_acceptance.ps1` (+ `owner_results.json` for the two manual scenarios) → `evidence\hardware_acceptance_*.json` (GAP-HARDWARE-001) |
 | Real-model **PASS** gate (a stronger model clearing 0.75) | requires a stronger preloaded model on the target | same command with the owner's model; a real 2-bit TinyLlama run already executed here returned an honest FAIL (see note below) |
-| Physical-hardware low-memory profile (U012) | requires the target device | Scenario F in the platform-validation doc |
+| OOM-killer path of a *physically* low-RAM device (U012 residual) | requires a physically small device; the kernel-constrained benchmark was executed here (see note below) | `python scripts\low_memory_acceptance.py --model-file <gguf>` on the target device |
 
 **Real-model path — executed here (2026-12-01), not NOT_RUN:** the acceptance
 path itself was run end-to-end in this sandbox with a real model. TinyLlama
@@ -226,6 +226,39 @@ This proves the plumbing (real inference, budgets, per-case model identity,
 verdict, exit contract) with a real model. It is an honest gate result for a
 2-bit model, **not** a production quality pass — that is exactly the
 distinction the acceptance contract exists to keep.
+
+**Windows acceptance scripts — preflight-verified here (2026-12-01), not
+NOT_RUN:** `scripts/verify_windows_scripts.py` parsed both `.ps1` scripts with
+the real PowerShell grammar (tree-sitter-powershell; two documented grammar
+limitations on valid constructs are live-verified per instance, every other
+span must parse clean), extracted and parsed all three embedded templates
+(PowerShell probe / Python driver / `.wsb` XML) after the same rendering the
+scripts apply, executed the shipped `.wsb` generator and XML-validated its
+output, and asserted the cleanup/schema/ASCII invariants. It found and
+**fixed three latent defects in `windows_isolation_acceptance.ps1`** that
+would have broken the target run: an unbalanced brace (the script was
+unparseable), a malformed `.wsb` Launch attribute (unescaped quotes/ampersand
++ misplaced closing quote + missing scriptblock brace), and a probe template
+whose `exit` sat inside an invoked script block and could never print its
+evidence. Report: `docs/audits/windows-scripts-preflight-2026-12-01.json`.
+What remains NOT_RUN is only the Windows-only execution itself.
+
+**Low-memory hardware benchmark (U012) — executed here (2026-12-01), not
+NOT_RUN:** `scripts/low_memory_acceptance.py` ran the profile ladder under
+kernel-enforced limits (fresh child per cell, `RLIMIT_AS` cap + 1-core
+affinity, real TinyLlama model, one short completion):
+```
+host detection: 3.8 GB / 2 CPUs -> conservative_cpu  (correct on a low-RAM host)
+1536 MB:  conservative PASS (peak 428.7 MB)   balanced  PASS (peak 480.9 MB)
+1024 MB:  conservative PASS (peak 428.7 MB)   balanced  FAIL (MemoryError, 500 MiB KV alloc)
+ 512 MB:  conservative FAIL (allocator abort)  balanced  FAIL (llama_context creation)
+```
+The conservative default — the profile detection actually picks on this
+low-RAM host — is exactly the profile that survives where the aggressive one
+dies. Honest boundary (also in the report): `RLIMIT_AS` is stricter than
+physical-RAM exhaustion, and a physically small device's OOM-killer path is
+not reproduced here. Report:
+`docs/audits/low-memory-acceptance-tinyllama-iq2xxs-2026-12-01.json`.
 
 Passing the portable suite is presented as evidence for the portable core
 only; it is not presented as evidence for the NOT_RUN rows above.

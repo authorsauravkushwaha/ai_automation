@@ -49,7 +49,7 @@ marks tests added by the December 2026 pass.
 | U009 | FIXED_AND_VERIFIED | Probe `persist_single_quotes` fixed; single-quoted values replaced, persisted value re-parsed and asserted | TOML-section-aware edit + `tomllib` verification of the result before replacement | `test_cli.py` | None known |
 | U010 | FIXED_AND_VERIFIED | Probe `persist_indentation` fixed; indented `mode =` recognized, no duplicate keys | same section-aware editor | `test_cli.py` | None known |
 | U011 | FIXED_AND_VERIFIED | OS-level cross-process lock (`_configuration_write_lock`), symlink refusal, malformed-TOML refusal, `mkstemp`+atomic replace, stale-temp cleanup | `main.py` | `test_cli.py` (lock + atomic persist) | None known |
-| U012 | FIXED_NOT_FULLY_VALIDATED | `_hardware_thinking_default` selects conservative profile from detected capacity; never overrides an explicit mode | `core/assistant.py`, `core/providers.py` hardware profiles | `test_jarvis_models.py` (hardware profile tests) | Real low-memory hardware benchmark (Scenario F) NOT_RUN here |
+| U012 | FIXED_AND_VERIFIED (benchmark executed this pass) | `_hardware_thinking_default` selects conservative profile from detected capacity; never overrides an explicit mode. **Low-memory benchmark executed under kernel-enforced limits** (real TinyLlama model, per-child `RLIMIT_AS` + 1-core affinity): host detection returns `conservative_cpu` on this 3.8 GB box; conservative (2048 ctx) ran at 1536/1024 MB caps (peak 428.7 MB) while balanced (4096 ctx) **failed at 1024 MB** (`MemoryError` allocating the KV array) and at 512 MB even conservative fails — the ladder discriminates exactly where the default protects | `core/assistant.py`, `core/providers.py` hardware profiles, `scripts/low_memory_acceptance.py`, `docs/audits/low-memory-acceptance-tinyllama-iq2xxs-2026-12-01.json` | `test_jarvis_models.py` (hardware profile tests), `LowMemoryAcceptanceTests` (contract + archived report) | `RLIMIT_AS` is stricter than physical-RAM exhaustion; the OOM-killer path of a physically small device is not reproduced here (stated in the report) |
 
 ## B. Scheduler and unattended automation (U013–U028)
 
@@ -175,20 +175,25 @@ marks tests added by the December 2026 pass.
 
 | Status | Count | IDs |
 |---|---:|---|
-| FIXED_AND_VERIFIED | 89 | U001–U011 · U013–U017 · U020–U028 · U029–U033 · U035–U049 · U051–U061 · U062–U069 · U070, U071, U072, U075–U079 · U080, U082–U091 · U093, U094, U095 · U097, U098, U100 |
+| FIXED_AND_VERIFIED | 90 | U001–U017 · U020–U028 · U029–U033 · U035–U049 · U051–U061 · U062–U069 · U070, U071, U072, U075–U079 · U080, U082–U091 · U093, U094, U095 · U097, U098, U100 |
 | PARTIALLY_FIXED | 6 | U019 (blocked lifetime capped by expiry, not a separate limit), U050 (generic objectives need human review), U073 (encryption opt-in by design), U081 (no external witness), U092 (target-OS/model/hardware acceptance opt-in), U096 (no full runtime lockfile) |
-| FIXED_NOT_FULLY_VALIDATED | 1 | U012 (hardware-aware defaults implemented; real low-memory hardware benchmark NOT_RUN here) |
+| FIXED_NOT_FULLY_VALIDATED | 0 | — (U012 low-memory benchmark executed this pass under kernel-enforced limits; see its row) |
 | INTENTIONAL_LIMITATION | 4 | U018 (no silent OS service install), U034 (auto-replay deliberately disabled), U074 (PIN policy is a design decision), U099 (conservative freshness re-validation) |
 | NOT_REPRODUCED_ON_MAIN | 0 | — (all 36 R-probes re-run on this tree; none reproduces) |
 | OPEN | 0 | — |
 | **Total** | **100** | |
 
 **Validation evidence recorded this pass:** probe harness (36/36 resolved),
-912-test suite green (69 skips without Qt, 14 with; skip counts vary with
-optional dependencies), ruff 0 / mypy 0 (102 files), 45 new regression tests
+917-test suite green (69 skips without Qt, 14 with; skip counts vary with
+optional dependencies), ruff 0 / mypy 0 (102 files), 50 new regression tests
 added in this effort (15 in `test_runtime_v2_regressions.py`, 11 in
 `test_scheduler_renew_retention_shutdown.py`, 1 control-center binding test in
-`test_gui.py`, 5 in `test_os_network_boundary.py`, 13 in
-`test_acceptance_scripts.py`), and a real-model acceptance run executed
-(TinyLlama 1.1B IQ2_XXS via loopback GGUF server; report in
-`docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json`).
+`test_gui.py`, 5 in `test_os_network_boundary.py`, 18 in
+`test_acceptance_scripts.py`), a real-model acceptance run executed (TinyLlama
+1.1B IQ2_XXS via loopback GGUF server; report in
+`docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json`), a
+kernel-constrained low-memory benchmark executed (U012; report in
+`docs/audits/low-memory-acceptance-tinyllama-iq2xxs-2026-12-01.json`), and the
+Windows acceptance scripts preflight-verified with the real PowerShell grammar
+(3 latent defects found and fixed; report in
+`docs/audits/windows-scripts-preflight-2026-12-01.json`).

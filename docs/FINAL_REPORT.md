@@ -107,21 +107,29 @@ pinning tests, and evidence captured this pass:
 - **F** fail-closed offline + egress — run live (URL policy: loopback/RFC1918/link-local/hex/dotted-octal all refused) + pinned.
 - **G** project factory release pipeline — pinned (`test_agent_runtime_v2`, `test_agents_and_verification`).
 
-NOT_RUN here (stated, not implied): Windows desktop control, physical audio,
-and live real-model runs.
+NOT_RUN here (stated, not implied): the Windows-only *execution* of the
+isolation and hardware acceptance scripts (job object / Sandbox / netsh /
+UIA / physical audio) — those scripts are now preflight-verified with the
+real PowerShell grammar, and the preflight caught and fixed three latent
+defects that would have broken the target run. The real-model acceptance
+path, the low-memory hardware benchmark (kernel-constrained), and the
+Linux OS-namespace isolation half were all executed here (reports in
+`docs/audits/`).
 
 ## 8. Test quality gate (counts)
 
-- Full portable suite, run this pass: **912 tests, 0 failures, 14 skipped**
-  (Qt headless via the repo's `qt-shim`). Without Qt: **912 tests, 69 skipped**.
+- Full portable suite, run this pass: **917 tests, 0 failures, 14 skipped**
+  (Qt headless via the repo's `qt-shim`). Without Qt: **917 tests, 69 skipped**.
   (Skip counts are environment-dependent: optional dependencies, Windows-only
   tests, and opt-in acceptance runs.)
-- 45 new regression tests added this effort: 15 in
+- 50 new regression tests added this effort: 15 in
   `test_runtime_v2_regressions.py`, 11 in
   `test_scheduler_renew_retention_shutdown.py`, 1 control-center binding test in
   `test_gui.py`, 5 in `test_os_network_boundary.py` (OS namespace proven with a
-  native child), 13 in `test_acceptance_scripts.py` (acceptance-path contracts,
-  loopback guard, and the archived real-model report).
+  native child), 18 in `test_acceptance_scripts.py` (acceptance-path contracts,
+  loopback guard, the archived real-model report, the Windows-script preflight
+  contract + archived result, and the low-memory benchmark contract +
+  archived result).
 - Opt-in real-model harness present: `scripts/evaluate_ultron_local.py` with
   versioned corpora (`evals/`); a real Qwen 0.5B run is documented with honest
   results (no improvement claimed).

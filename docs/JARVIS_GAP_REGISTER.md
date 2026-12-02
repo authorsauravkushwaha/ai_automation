@@ -42,9 +42,25 @@ Re-verified on `main` (base `bace4e4`) with the 36-probe harness, the full
   **FAIL** vs the 0.75 gate — proving the acceptance path with real inference
   while making no production-quality claim (report:
   `docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json`).
+- The **low-memory hardware benchmark** (U012) was executed under
+  kernel-enforced limits (`scripts/low_memory_acceptance.py`, per-child
+  `RLIMIT_AS` + 1-core affinity, real TinyLlama model): host detection returns
+  `conservative_cpu` on this 3.8 GB box, conservative (2048 ctx) ran at
+  1536/1024 MB while balanced (4096 ctx) failed at 1024 MB — the ladder
+  discriminates exactly where the conservative default protects (report:
+  `docs/audits/low-memory-acceptance-tinyllama-iq2xxs-2026-12-01.json`).
+- The **Windows acceptance scripts** were verified by a cross-platform
+  preflight (`scripts/verify_windows_scripts.py`: real PowerShell grammar
+  parse, embedded-template parse, live `.wsb` generator, cleanup invariants).
+  It caught and fixed three latent defects in
+  `windows_isolation_acceptance.ps1` that would have broken the run on the
+  target machine (an unbalanced brace, a malformed `.wsb` XML attribute, and
+  an `exit` inside an invoked script block). Windows-only execution remains
+  NOT_RUN on this Linux box (report:
+  `docs/audits/windows-scripts-preflight-2026-12-01.json`).
 - Every U001–U100 row was re-verified against this tree; see
-  [U001_U100_STATUS.md](U001_U100_STATUS.md) for the full register (89
-  fixed-and-verified, 6 partially fixed, 1 fixed-not-fully-validated, 4
+  [U001_U100_STATUS.md](U001_U100_STATUS.md) for the full register (90
+  fixed-and-verified, 6 partially fixed, 0 fixed-not-fully-validated, 4
   intentional limitations, 0 open) and
   [AGENTIC_CAPABILITY_REPORT.md](AGENTIC_CAPABILITY_REPORT.md) for the
   capability evidence and classification.
@@ -250,7 +266,7 @@ they do not claim production-scale autonomy or hardware validation.
     "id": "GAP-SECURITY-001",
     "severity": "critical",
     "affected_files": ["hinata/security/offline_guard.py", "hinata/automation/workspace.py", "tests/test_os_network_boundary.py", "scripts/windows_isolation_acceptance.ps1", "docs/OFFLINE_ISOLATION.md"],
-    "impact": "Linux half now proven: every IsolatedSandboxRunner command runs in a fresh user+network namespace, and tests/test_os_network_boundary.py demonstrates it with a NATIVE (non-Python) bash child whose public AND loopback TCP connects the kernel refuses (ENETUNREACH) — the app-level guard cannot explain that evidence. Fallback hosts report 'Python guard; native egress not guaranteed' instead of implying isolation. Windows half is one-command scripted (scripts/windows_isolation_acceptance.ps1: job object + Windows Sandbox + scoped firewall, versioned JSON evidence, rule cleanup in finally) but is NOT_RUN on this Linux box.",
+    "impact": "Linux half now proven: every IsolatedSandboxRunner command runs in a fresh user+network namespace, and tests/test_os_network_boundary.py demonstrates it with a NATIVE (non-Python) bash child whose public AND loopback TCP connects the kernel refuses (ENETUNREACH) — the app-level guard cannot explain that evidence. Fallback hosts report 'Python guard; native egress not guaranteed' instead of implying isolation. Windows half is one-command scripted (scripts/windows_isolation_acceptance.ps1: job object + Windows Sandbox + scoped firewall, versioned JSON evidence, rule cleanup in finally) and now preflight-verified by scripts/verify_windows_scripts.py (real PowerShell grammar parse of the script and all embedded probe/driver/.wsb templates, live .wsb generator, cleanup invariants) — which caught and fixed three latent defects that would have broken the target run (an unbalanced brace making the script unparseable, a malformed .wsb Launch attribute, and an exit-inside-script-block probe that could never print its evidence). Windows-only execution remains NOT_RUN on this Linux box.",
     "proposed_repair": "Run scripts/windows_isolation_acceptance.ps1 on the target Windows machine and record the evidence JSON; keep UI wording scoped to the backend actually active.",
     "tests": ["native child egress (proven on Linux)", "Windows Sandbox (scripted, NOT_RUN here)", "Firewall profile (scripted, NOT_RUN here)", "escape/kill tree", "resource quotas"],
     "status": "PARTIAL"
@@ -259,8 +275,8 @@ they do not claim production-scale autonomy or hardware validation.
     "id": "GAP-HARDWARE-001",
     "severity": "high",
     "affected_files": ["hinata/speech/", "hinata/interface/", "hinata/automation/windows_control.py", "scripts/hardware_acceptance.ps1"],
-    "impact": "Physical microphone, speaker, display, and Windows desktop behavior are not validated by portable tests. The acceptance path is now one-command scripted (scripts/hardware_acceptance.ps1: automated inventory + UIA window grounding with stale-reference invalidation + resource budget; owner-participation voice barge-in and low-confidence clarification merge in from owner_results.json; versioned JSON evidence). GUI behavior is validated headless on Linux (52+ Qt tests). The Windows/physical scenarios are NOT_RUN on this Linux box.",
-    "proposed_repair": "Run scripts/hardware_acceptance.ps1 on the target Windows machine, complete owner_results.json for the two manual scenarios, and rerun with -OwnerResults.",
+    "impact": "Physical microphone, speaker, display, and Windows desktop behavior are not validated by portable tests. The acceptance path is now one-command scripted (scripts/hardware_acceptance.ps1: automated inventory + UIA window grounding with stale-reference invalidation + resource budget; owner-participation voice barge-in and low-confidence clarification merge in from owner_results.json; versioned JSON evidence) AND cross-platform preflight-verified (scripts/verify_windows_scripts.py: real PowerShell grammar parse of both scripts + every embedded template, live .wsb generator execution, cleanup invariants; the preflight caught and fixed three latent defects in the sibling isolation script that would have broken the target run). GUI behavior is validated headless on Linux (52+ Qt tests). The Windows-only execution of both scripts (job object, Windows Sandbox, netsh, UIA, physical audio/display) remains NOT_RUN on this Linux box.",
+    "proposed_repair": "Run scripts/verify_windows_scripts.py (anywhere), then run scripts/hardware_acceptance.ps1 on the target Windows machine, complete owner_results.json for the two manual scenarios, and rerun with -OwnerResults.",
     "tests": ["voice barge-in (manual, scripted)", "low confidence clarification (manual, scripted)", "stale screenshot target (automated)", "window grounding (automated)", "resource budget (automated)"],
     "status": "PARTIAL"
   },

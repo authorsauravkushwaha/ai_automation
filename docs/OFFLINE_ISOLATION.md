@@ -121,6 +121,21 @@ These opt-in scripts never install anything and write versioned JSON evidence
 into `<DataDir>\evidence\`. Their contracts are pinned by
 `tests/test_acceptance_scripts.py`.
 
+**Cross-platform preflight for the Windows scripts (any host):**
+```bash
+# optional: pip install tree-sitter tree-sitter-powershell for live grammar parsing
+python scripts/verify_windows_scripts.py --out evidence/windows-scripts-preflight.json
+# exit 0 = PASS, 1 = FAIL; schema hinata.windows-script-preflight/v1
+```
+Parses both `.ps1` scripts with the real PowerShell grammar (every error span
+must parse clean or be a live-verified documented grammar limitation),
+extracts and parses all embedded templates (probe / Python driver / `.wsb`
+XML), executes the `.wsb` generator, and asserts cleanup/schema/ASCII
+invariants. Executed in this pass — it caught and fixed three latent defects
+in `windows_isolation_acceptance.ps1` (unbalanced brace, malformed `.wsb`
+Launch attribute, exit-inside-script-block probe). Report:
+`docs/audits/windows-scripts-preflight-2026-12-01.json`.
+
 **Network isolation (Windows):**
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_isolation_acceptance.ps1
@@ -161,6 +176,25 @@ Option B was executed in this pass (TinyLlama 1.1B Chat IQ2_XXS, loopback
 only, SHA-256 recorded in the report): see
 `docs/ULTRON_PLATFORM_VALIDATION.md` and
 `docs/audits/ultron-real-model-tinyllama-iq2xxs-validation.json`.
+
+**Low-memory hardware profile (any host / the target device):**
+```bash
+# optional: pip install llama-cpp-python for a real-model run; without a model
+# file the cells fall back to allocating the profile's estimated memory budget
+python scripts/low_memory_acceptance.py --model-file <MODEL.gguf> \
+  --caps 1536,1024,512 --out evidence/low-memory-acceptance.json
+# model also accepted via $HINATA_LOW_MEMORY_MODEL; no path is baked in
+# exit 0 = PASS, 2 = PARTIAL, 1 = FAIL; schema hinata.low-memory-acceptance/v1
+```
+Runs each profile (conservative 2048 ctx / balanced 4096 ctx) in a fresh
+child under a kernel-enforced `RLIMIT_AS` cap + 1-core affinity and records
+fit, peak RSS, load/inference time, or the real failure mode. Executed in
+this pass with the real TinyLlama model: conservative survived at 1024 MB
+where balanced failed (`MemoryError`), and host detection returned
+`conservative_cpu` on this 3.8 GB box. Honest boundary (in the report):
+`RLIMIT_AS` is stricter than physical-RAM exhaustion, so a physically small
+device's OOM-killer path is not reproduced here. Report:
+`docs/audits/low-memory-acceptance-tinyllama-iq2xxs-2026-12-01.json`.
 
 ## Opt-in real-model acceptance test (Linux)
 
