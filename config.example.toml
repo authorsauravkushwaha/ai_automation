@@ -71,10 +71,10 @@ discover_installed_apps = true  # Discover and open user's installed Windows app
 allowed_online_domains = []  # For remote inference, list the exact API host here, e.g. ["api.example.com"].
 
 [agentic]
-# Default startup preset: ultra reasoning + low-risk autonomy when no explicit mode is saved.
-# Uncomment autonomy_mode below to override the Ultron startup preset explicitly.
-# Set false to disable the preset entirely; approval/PIN gates are always preserved.
-ultron_enabled = true
+# Fast personal-assistant startup: no automatic multi-pass Ultron preset.
+# Opt in with --ultron when deeper reasoning is worth the extra latency.
+# Approval/PIN gates are always preserved.
+ultron_enabled = false
 # SUGGEST_ONLY, APPROVAL_EACH_STEP, APPROVED_PLAN, LOW_RISK_AUTONOMY, or OFFLINE_AUTONOMY
 # autonomy_mode = "APPROVED_PLAN"
 max_plan_steps = 12
@@ -97,8 +97,8 @@ watch_poll_seconds = 5.0
 # deep     = balanced plus one bounded second opinion when confidence is low
 # ultra    = deep with a mandatory revision pass and the largest budgets
 enabled = true
-# Uncomment mode below to override the Ultron startup preset explicitly.
-# mode = "balanced"
+# Single-pass replies by default; select balanced/deep/ultra for difficult tasks.
+mode = "off"
 # Cooperative wall-clock deadline and call ceiling. A profile can lower these, never raise them.
 max_seconds = 150.0
 max_model_calls = 7

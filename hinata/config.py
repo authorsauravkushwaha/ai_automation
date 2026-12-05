@@ -311,7 +311,7 @@ class ThinkingConfig:
     """
 
     enabled: bool = True
-    mode: str = "balanced"
+    mode: str = "off"
     max_seconds: float = 150.0
     max_model_calls: int = 7
     memory_budget_chars: int = 1400
@@ -341,7 +341,7 @@ class ThinkingConfig:
 
 @dataclass(slots=True)
 class AgenticConfig:
-    ultron_enabled: bool = True
+    ultron_enabled: bool = False
     autonomy_mode: str = "APPROVED_PLAN"
     max_plan_steps: int = 12
     max_iterations: int = 8

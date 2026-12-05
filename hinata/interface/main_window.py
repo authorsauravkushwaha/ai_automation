@@ -216,6 +216,17 @@ class WindowSettingsMixin(_MainWindowSlices):
     whole window.
     """
 
+    def _fast_chat_button(self, ultron_button: QPushButton) -> QPushButton:
+        fast_button = QPushButton("Fast chat")
+        fast_button.setToolTip("Single-pass replies for this session. Keeps memory, personality and approval/PIN checks; disables extra review passes.")
+        def enable_fast_chat() -> None:
+            self.assistant.set_ultron_mode(False)
+            self.assistant.set_thinking_mode("off")
+            ultron_button.setText("Ultron: off")
+            self.thinking_combo.setCurrentIndex(self.thinking_combo.findData("off"))
+        fast_button.clicked.connect(enable_fast_chat)
+        return fast_button
+
     def change_personality_mode(self, index: int) -> None:
         mode = self.mode_combo.itemData(index)
         if mode:
@@ -443,6 +454,7 @@ class WindowChromeMixin(_MainWindowSlices):
             QMessageBox.information(self, "Ultron", f"Preset enabled: {report['enabled']}\nDeliberation: {deliberation}\nAutonomy: {report['autonomy_mode']}\nApproval/PIN checks remain active.")
         ultron_button.clicked.connect(toggle_ultron)
         controls.addWidget(ultron_button)
+        controls.addWidget(self._fast_chat_button(ultron_button))
         self.reconnect_button = QPushButton("Reconnect")
         self.reconnect_button.setToolTip("Start the local Ollama service and check the local model")
         self.reconnect_button.clicked.connect(self.reconnect_ollama)

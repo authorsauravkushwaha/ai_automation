@@ -34,13 +34,13 @@ class UltronAutomationTests(unittest.TestCase):
     def row(self, schedule_id):
         return next(r for r in self.scheduler.list_schedules() if r["schedule_id"] == schedule_id)
 
-    def test_shared_startup_enables_ultron_by_default(self):
+    def test_shared_startup_uses_fast_single_pass_by_default(self):
         assistant = make_assistant(self.directory.name, ultron_enabled=None)
         self.addCleanup(assistant.close)
         status = assistant.ultron_status()
-        self.assertTrue(status["enabled"])
-        self.assertEqual(status["thinking_mode"], assistant._hardware_thinking_default()[0])
-        self.assertEqual(status["autonomy_mode"], "LOW_RISK_AUTONOMY")
+        self.assertFalse(status["enabled"])
+        self.assertEqual(status["thinking_mode"], "off")
+        self.assertEqual(status["autonomy_mode"], "APPROVED_PLAN")
         assistant.set_ultron_mode(False)
         self.assertEqual(assistant.thinking.mode, assistant.config.thinking.mode)
         self.assertEqual(assistant.orchestrator.autonomy_mode, assistant.config.agentic.autonomy_mode)
@@ -60,6 +60,7 @@ class UltronAutomationTests(unittest.TestCase):
         config = self.assistant.config
         config.security.strict_offline = True
         config.thinking.enabled = False
+        config.agentic.ultron_enabled = True
         assistant = HinataAssistant(config, llm_enabled=False)
         self.addCleanup(assistant.close)
         self.assertTrue(assistant.ultron_status()["enabled"])

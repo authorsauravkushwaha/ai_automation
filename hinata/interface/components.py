@@ -114,7 +114,7 @@ class ThinkingSelector(QComboBox):
     """
 
     TOOLTIP = (
-        "How hard HINATA reasons before answering: recon, self-critique, revision, "
+        "Off is fast single-pass chat. Other profiles add model calls: recon, self-critique, revision, "
         "verification. It never grants extra permissions."
     )
 

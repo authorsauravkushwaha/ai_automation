@@ -55,9 +55,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", help="Path to config.toml")
     ultron = parser.add_mutually_exclusive_group()
     ultron.add_argument("--ultron", dest="ultron", action="store_true", default=None,
-                        help="Enable Ultron (default unless disabled in config); approval gates unchanged")
+                        help="Opt into multi-pass Ultron reasoning; approval gates unchanged")
     ultron.add_argument("--no-ultron", dest="ultron", action="store_false",
                         help="Start without Ultron, using configured thinking/autonomy settings")
+    ultron.add_argument("--fast", action="store_true",
+                        help="Single-pass replies for this session, overriding saved reasoning presets")
     parser.add_argument("--no-llm", action="store_true", help="Use deterministic tools only")
     speech = parser.add_mutually_exclusive_group()
     speech.add_argument("--speak", action="store_true", help="Require offline speech output (fail if unavailable)")
@@ -382,6 +384,10 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(json.dumps({"model": "stabilityai/sd-turbo", "ready": is_model_ready(folder), "path": str(folder)}, indent=2))
             return 0
+        if args.fast:
+            config.agentic.ultron_enabled = False
+            config.thinking.mode = "off"
+            config.explicit_thinking_mode = True
         assistant = HinataAssistant(
             config, llm_enabled=False if args.no_llm else None, ultron_enabled=args.ultron,
         )

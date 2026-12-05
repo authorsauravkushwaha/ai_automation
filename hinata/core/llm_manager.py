@@ -702,7 +702,7 @@ class LLMManager:
         connect: bool = True,
         pull_missing: bool = False,
         format: str | None = None,
-        keep_alive: int | str = 0,
+        keep_alive: int | str | None = None,
         num_predict: int | None = None,
         role: str = "chat",
         cancel_token: CancellationToken | None = None,
@@ -717,7 +717,7 @@ class LLMManager:
             payload: dict[str, Any] = {
                 "model": model,
                 "stream": False,
-                "keep_alive": keep_alive,  # Release model RAM when the response is complete.
+                "keep_alive": self.config.keep_alive if keep_alive is None else keep_alive,
                 "messages": [{"role": "system", "content": system}, *messages],
                 "options": self._build_options(num_predict=num_predict),
             }
@@ -920,7 +920,9 @@ class LLMManager:
             return max(1536, min(3072, base_tokens * 4))
         if any(word in lowered for word in ("search", "research", "explain", "compare", "everything", "from start", "step by step", "analyze", "guide", "tutorial")):
             return max(900, min(2048, base_tokens * 2))
-        return max(384, min(1024, base_tokens * 2))
+        if role == "planner":
+            return max(384, min(1024, base_tokens * 2))
+        return max(128, min(384, base_tokens))
 
     def complete(
         self,

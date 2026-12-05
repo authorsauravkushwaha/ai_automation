@@ -434,7 +434,7 @@ class HinataAssistant:
                     self.orchestrator.autonomy_mode,
                 )
             # An explicitly saved or non-default in-memory choice remains owner-controlled.
-            if self.config.explicit_thinking_mode or self.config.thinking.mode != "balanced":
+            if self.config.explicit_thinking_mode or self.config.thinking.mode not in {"off", "balanced"}:
                 mode = self.config.thinking.mode
             else:
                 mode, _ = self._hardware_thinking_default()

@@ -1,7 +1,7 @@
 # Ultron mode: deeper reasoning, bounded automation
 
-Ultron is the **default startup preset** for HINATA, not a new model. It combines
-adaptive ultra deliberation with low-risk autonomy and an owner-started
+Ultron is an **opt-in startup preset** for HINATA, not a new model. It combines
+hardware-aware deliberation with low-risk autonomy and an owner-started
 scheduler with durable dispatch protection. It does not download models, change
 your saved configuration, remove permissions, or grant a Commander Lease.
 
@@ -10,9 +10,9 @@ your saved configuration, remove permissions, or grant a Commander Lease.
 From the repository (Python 3.11+, configured local Ollama model):
 
 ```sh
-python -m hinata
-python -m hinata ask "Review my project requirements and propose a testable implementation plan"
-python -m hinata gui
+python -m hinata --ultron
+python -m hinata --ultron ask "Review my project requirements and propose a testable implementation plan"
+python -m hinata --ultron gui
 python -m hinata status --no-model-check
 ```
 
@@ -24,13 +24,12 @@ In the interactive terminal:
 /ultron off
 ```
 
-No activation flag is needed: terminal, desktop and voice sessions start with
-Ultron enabled. Explicit saved thinking/autonomy values take precedence over the
-preset (including `off`, `SUGGEST_ONLY`, and the values in the example config).
-`/ultron off` restores only fields still owned by the preset, preserving changes
-you made after enabling it. Repeated `on` reapplies the effective preset without
-overwriting the original snapshot. Status reports `modified` after owner edits.
-A new session enables Ultron again unless you opt out.
+HINATA defaults to single-pass fast replies. Use `--ultron` to opt in to the
+preset, or choose a deeper thinking profile. Explicit saved thinking/autonomy
+values take precedence (including `off` and `SUGGEST_ONLY`). `/ultron off`
+restores only fields still owned by the preset, preserving later owner edits.
+Use `--fast` to override saved slow presets for a session; on desktop click
+**Fast chat**. Neither shortcut changes saved configuration or permission checks.
 
 To start without Ultron, use `python -m hinata --no-ultron` (or
 `python -m hinata --no-ultron gui`). To disable it by default, add this setting

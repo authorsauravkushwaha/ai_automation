@@ -27,11 +27,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class SetupReliabilityRegressionTests(unittest.TestCase):
-    def test_example_config_allows_ultron_startup_defaults(self) -> None:
+    def test_example_config_uses_fast_startup_defaults(self) -> None:
         config = load_config(ROOT / "config.example.toml")
-        self.assertFalse(config.explicit_thinking_mode)
+        self.assertTrue(config.explicit_thinking_mode)
         self.assertFalse(config.explicit_autonomy_mode)
-        self.assertEqual(config.thinking.mode, "balanced")
+        self.assertEqual(config.thinking.mode, "off")
         self.assertEqual(config.agentic.autonomy_mode, "APPROVED_PLAN")
         with tempfile.TemporaryDirectory() as tmp:
             config.data_dir = Path(tmp) / "data"
@@ -40,9 +40,9 @@ class SetupReliabilityRegressionTests(unittest.TestCase):
             assistant = HinataAssistant(config, llm_enabled=False)
             try:
                 status = assistant.ultron_status()
-                self.assertTrue(status["enabled"])
-                self.assertEqual(status["thinking_mode"], assistant._hardware_thinking_default()[0])
-                self.assertEqual(status["autonomy_mode"], "LOW_RISK_AUTONOMY")
+                self.assertFalse(status["enabled"])
+                self.assertEqual(status["thinking_mode"], "off")
+                self.assertEqual(status["autonomy_mode"], "APPROVED_PLAN")
             finally:
                 assistant.close()
 

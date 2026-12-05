@@ -44,6 +44,7 @@ class UltronRemediationTests(unittest.TestCase):
 
     def test_saved_off_and_strict_autonomy_survive_preset(self):
         self.assistant.config.thinking.mode = "off"
+        self.assistant.config.explicit_thinking_mode = True
         self.assistant.config.agentic.autonomy_mode = "SUGGEST_ONLY"
         status = self.assistant.set_ultron_mode(True)
         self.assertEqual(status["thinking_mode"], "off")

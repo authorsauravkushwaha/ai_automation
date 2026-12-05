@@ -500,10 +500,7 @@ class ThinkingCliTests(unittest.TestCase):
         result = self.run_cli("think", "status")
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
-        expected = {"accelerated": "deep", "balanced": "balanced"}.get(
-            payload["configuration_resolution"]["hardware"]["profile_name"], "quick"
-        )
-        self.assertEqual(payload["mode"], expected)  # Hardware-aware default Ultron preset.
+        self.assertEqual(payload["mode"], "off")  # Fast single-pass startup.
         self.assertEqual({m["key"] for m in payload["available_modes"]},
                          {"off", "quick", "balanced", "deep", "ultra"})
 
@@ -530,7 +527,7 @@ class ThinkingConfigTests(unittest.TestCase):
         config = ThinkingConfig()
         config.validate()
         self.assertTrue(config.enabled)
-        self.assertEqual(config.mode, "balanced")
+        self.assertEqual(config.mode, "off")
 
     def test_invalid_values_are_rejected(self):
         for kwargs in (

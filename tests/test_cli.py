@@ -33,8 +33,8 @@ class CliTests(unittest.TestCase):
             check=False,
         )
 
-    def test_ultron_is_default_with_cli_opt_out(self) -> None:
-        for flags, expected in [((), True), (("--no-ultron",), False), (("--ultron",), True)]:
+    def test_fast_default_with_explicit_ultron_opt_in(self) -> None:
+        for flags, expected in [((), False), (("--no-ultron",), False), (("--fast",), False), (("--ultron",), True)]:
             with self.subTest(flags=flags):
                 result = self.run_cli(*flags, "status", "--no-model-check")
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -43,7 +43,7 @@ class CliTests(unittest.TestCase):
                 default_mode = {"accelerated": "deep", "balanced": "balanced"}.get(
                     status["configuration_resolution"]["hardware"]["profile_name"], "quick"
                 )
-                self.assertEqual(status["thinking_mode"], default_mode if expected else "balanced")
+                self.assertEqual(status["thinking_mode"], default_mode if expected else "off")
 
     def test_model_benchmark_cli_emits_multi_sample_report(self) -> None:
         config = SimpleNamespace(ollama=SimpleNamespace(provider="ollama"), interface=SimpleNamespace())

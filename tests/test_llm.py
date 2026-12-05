@@ -84,7 +84,7 @@ class LLMTests(unittest.TestCase):
             server.server_close()
             thread.join()
 
-    def test_chat_releases_model_after_inference(self) -> None:
+    def test_chat_keeps_model_warm_by_default(self) -> None:
         manager = LLMManager(OllamaConfig())
         tags = {"models": [{"name": "qwen2.5:0.5b-instruct-q4_K_M"}]}
         replies = [tags, {"message": {"content": "ok"}}]
@@ -94,7 +94,7 @@ class LLMTests(unittest.TestCase):
             self.assertEqual(manager.chat([], "system"), "ok")
         chat_call = request.call_args_list[-1]
         self.assertEqual(chat_call.args[0], "/api/chat")
-        self.assertEqual(chat_call.args[1]["keep_alive"], 0)
+        self.assertEqual(chat_call.args[1]["keep_alive"], manager.config.keep_alive)
         self.assertEqual(chat_call.args[1]["model"], "qwen2.5:0.5b-instruct-q4_K_M")
 
     def test_default_model_is_small_local_qwen_profile(self) -> None:

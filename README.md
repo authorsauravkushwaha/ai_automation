@@ -179,13 +179,17 @@ creating a new run. These controls do not remove any existing confirmation, PIN,
 
 ## Ultron mode: deeper reasoning + bounded automation
 
-Ultron is **enabled by default**. Start with `python -m hinata`, or use
-`python -m hinata ask "your goal"`. With no explicit saved override, this selects
-ultra reasoning and low-risk autonomy **without raising budgets or removing
-approval/PIN checks**. Explicit saved thinking/autonomy choices take precedence.
-Use `/ultron off` to restore the configured base settings for this session, or
-start with `--no-ultron`. For a persistent opt-out, set `ultron_enabled = false`
-in the `[agentic]` section of `config.toml`.
+HINATA now starts with **fast single-pass replies** by default. Memory,
+personality, tools and approval/PIN checks remain available. For an existing
+installation with saved slower settings, launch `python -m hinata --fast gui`,
+or click **Fast chat** in the desktop header (session only).
+
+Opt into deeper review with `python -m hinata --ultron` or the thinking selector.
+Extra reasoning passes cost additional model calls. Explicit saved thinking and
+autonomy choices take precedence; `--fast` temporarily overrides saved thinking
+and disables Ultron without changing your saved file. To keep fast replies across
+restarts, set `ultron_enabled = false` in `[agentic]` and `mode = "off"` in
+`[thinking]`. This does not disable inference or remove permissions.
 
 For recurring automation, explicitly choose a saved job policy and run the watcher:
 
