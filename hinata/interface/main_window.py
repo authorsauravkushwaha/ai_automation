@@ -216,6 +216,33 @@ class WindowSettingsMixin(_MainWindowSlices):
     whole window.
     """
 
+    @staticmethod
+    def _fit_selector_widths(*combos: QComboBox) -> None:
+        """Keep every profile label readable at the minimum window width.
+
+        Qt sizes a combo from the style default rather than from its longest
+        label, so a wider fallback font (a substituted UI font, high-DPI
+        scaling) clips "Jarvis Tactical mode" and the thinking profiles. The
+        minimum is measured from the labels plus the room this style actually
+        spends on the drop-down arrow and the field margins, so it is
+        font-independent and needs no magic allowance.
+        """
+        for combo in combos:
+            metrics = combo.fontMetrics()
+            widest = max(
+                (metrics.horizontalAdvance(combo.itemText(index))
+                 for index in range(combo.count())),
+                default=0,
+            )
+            probe = QStyleOptionComboBox()
+            combo.initStyleOption(probe)
+            probe.rect = QRect(0, 0, 1000, max(combo.sizeHint().height(), 1))
+            field = combo.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox, probe, QStyle.SubControl.SC_ComboBoxEditField, combo
+            )
+            chrome = 1000 - field.width()
+            combo.setMinimumWidth(widest + max(chrome, 0) + 12)
+
     def _fast_chat_button(self, ultron_button: QPushButton) -> QPushButton:
         fast_button = QPushButton("Fast chat")
         fast_button.setToolTip("Single-pass replies for this session. Keeps memory, personality and approval/PIN checks; disables extra review passes.")
@@ -335,6 +362,10 @@ class WindowChromeMixin(_MainWindowSlices):
         # back to unstyled Qt defaults — that made every GUI test assert on a
         # window the owner never actually sees.
         self.setStyleSheet(STYLE_SHEET)
+        # Measure the actual themed fonts/field margins, not the pre-theme style.
+        self.mode_combo.ensurePolished()
+        self.thinking_combo.ensurePolished()
+        self._fit_selector_widths(self.mode_combo, self.thinking_combo)
 
     def _build_ui(self) -> None:
         # The animated 3D backdrop paints itself; every panel floats on top.
@@ -365,33 +396,6 @@ class WindowChromeMixin(_MainWindowSlices):
                 QTimer.singleShot(150, self.connect_ollama)
         else:
             self.connection_badge.setText("●  LOCAL MODEL OFF")
-
-    @staticmethod
-    def _fit_selector_widths(*combos: QComboBox) -> None:
-        """Keep every profile label readable at the minimum window width.
-
-        Qt sizes a combo from the style default rather than from its longest
-        label, so a wider fallback font (a substituted UI font, high-DPI
-        scaling) clips "Jarvis Tactical mode" and the thinking profiles. The
-        minimum is measured from the labels plus the room this style actually
-        spends on the drop-down arrow and the field margins, so it is
-        font-independent and needs no magic allowance.
-        """
-        for combo in combos:
-            metrics = combo.fontMetrics()
-            widest = max(
-                (metrics.horizontalAdvance(combo.itemText(index))
-                 for index in range(combo.count())),
-                default=0,
-            )
-            probe = QStyleOptionComboBox()
-            combo.initStyleOption(probe)
-            probe.rect = QRect(0, 0, 1000, max(combo.sizeHint().height(), 1))
-            field = combo.style().subControlRect(
-                QStyle.ComplexControl.CC_ComboBox, probe, QStyle.SubControl.SC_ComboBoxEditField, combo
-            )
-            chrome = 1000 - field.width()
-            combo.setMinimumWidth(widest + max(chrome, 0) + 12)
 
     def _build_header(self, outer: QVBoxLayout | QHBoxLayout) -> None:
         """Build one region of the main window into ``outer``."""

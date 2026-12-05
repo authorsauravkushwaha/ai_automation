@@ -1,0 +1,97 @@
+name: Complete test coverage
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      QT_QPA_PLATFORM: offscreen
+      HINATA_REAL_BROWSER_ACCEPTANCE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Install all suite dependencies
+        run: python -m pip install -e ".[gui,documents,secure-storage]" numpy playwright tree-sitter tree-sitter-powershell
+      - name: Prepare actual Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Prepare Linux namespaces
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Prepare real local models for isolated offline acceptance
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ollama-runtime"
+          gh release download v0.13.0 --repo ollama/ollama --pattern ollama-linux-amd64.tgz --pattern sha256sum.txt --dir "$RUNNER_TEMP/ollama-runtime"
+          cd "$RUNNER_TEMP/ollama-runtime"
+          grep -E '  (\./)?ollama-linux-amd64.tgz$' sha256sum.txt | sha256sum --check --strict
+          tar -xzf ollama-linux-amd64.tgz
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+          export PATH="$PWD/bin:$PATH"
+          export OLLAMA_MODELS="$RUNNER_TEMP/acceptance-models"
+          echo "OLLAMA_MODELS=$OLLAMA_MODELS" >> "$GITHUB_ENV"
+          ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          service_pid=$!
+          trap 'kill "$service_pid" 2>/dev/null || true' EXIT
+          python - <<'PY'
+          import time, urllib.request
+          for attempt in range(60):
+              try:
+                  with urllib.request.urlopen('http://127.0.0.1:11434/api/tags', timeout=2):
+                      break
+              except OSError:
+                  time.sleep(1)
+          else:
+              raise SystemExit('Ollama did not become ready')
+          PY
+          ollama pull qwen2.5:0.5b-instruct-q4_K_M
+          ollama pull nomic-embed-text
+          echo 'HINATA_REAL_OFFLINE_ACCEPTANCE=1' >> "$GITHUB_ENV"
+          echo 'HINATA_ACCEPTANCE_CHAT_MODEL=qwen2.5:0.5b-instruct-q4_K_M' >> "$GITHUB_ENV"
+          echo 'HINATA_ACCEPTANCE_EMBED_MODEL=nomic-embed-text' >> "$GITHUB_ENV"
+      - name: Execute all discovered tests and record each outcome
+        run: python scripts/run_tests.py --report test-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ matrix.os }}
+          path: test-results.json
+          if-no-files-found: error
+  no-unexecuted-tests:
+    needs: full-suite
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-results-*
+          path: reports
+      - name: Require both target reports and every test to have passed
+        shell: bash
+        run: |
+          test -f reports/test-results-ubuntu-24.04/test-results.json
+          test -f reports/test-results-windows-latest/test-results.json
+          python scripts/check_test_coverage.py reports/test-results-*/test-results.json
