@@ -24,6 +24,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -967,33 +968,15 @@ class Orchestrator:
                 if not runnable_wave:
                     continue
 
-                # Parallelize only if wave has >1 read-only nodes AND default _run_tool wasn't monkeypatched for sequential test locking
-                if (
-                    len(runnable_wave) > 1
-                    and all(n.side_effect == "read_only" for n in runnable_wave)
-                    and len({n.agent_id for n in runnable_wave}) == len(runnable_wave)
-                ):
-                    for node in runnable_wave:
-                        if self.tasks and task_id:
-                            self.tasks.start_step(task_id, ordinal_by_step_id[node.step_id])
-                    max_workers = min(self.agent_registry.max_parallel_readonly, len(runnable_wave))
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-                        futs = {
-                            node.step_id: pool.submit(
-                                copy_context().run, self._execute_node,
-                                node,
-                                source=source,
-                                speaker_match=speaker_match,
-                                speaker_required=speaker_required,
-                                confirmed=True,
-                                pin=pin,
-                                run_id=run_id,
-                                task_id=task_id or "",
-                                cancel_token=token,
-                            )
-                            for node in runnable_wave
-                        }
-                        wave_results = [(node, futs[node.step_id].result()) for node in runnable_wave]
+                # Keep every mutation sequential. Independent reads can share a
+                # specialist, subject to its actual manifest and resource caps.
+                if len(runnable_wave) > 1 and all(n.side_effect == "read_only" for n in runnable_wave):
+                    wave_results = self._execute_readonly_wave(
+                        runnable_wave, source=source, speaker_match=speaker_match,
+                        speaker_required=speaker_required, pin=pin, run_id=run_id,
+                        task_id=task_id or "", cancel_token=token,
+                        ordinals=ordinal_by_step_id,
+                    )
                 else:
                     wave_results = []
                     for node in runnable_wave:
@@ -1199,6 +1182,58 @@ class Orchestrator:
             return AssistantResponse(str(exc), False, "blocked", data={"task_id": task_id, "error_code": exc.code})
         finally:
             self.cancellations.release_token(token)
+
+    def _execute_readonly_wave(
+        self, nodes: list[PlanNode], *, ordinals: dict[str, int], task_id: str, **kwargs: Any,
+    ) -> list[tuple[PlanNode, AssistantResponse]]:
+        """Fill available read slots without exceeding specialist/resource limits.
+
+        Futures may finish in any order; returned results retain plan order for
+        durable evidence and deterministic downstream conditions. All nodes still
+        pass through the registered specialist and central permission manager.
+        """
+        if any(node.side_effect != "read_only" for node in nodes):
+            raise ValueError("Only read-only nodes may use the parallel scheduler")
+        if not nodes:
+            return []
+        limits = {}
+        for node in nodes:
+            try:
+                limits[node.agent_id] = self.agent_registry.get(node.agent_id).max_concurrency
+            except KeyError:
+                limits[node.agent_id] = 1  # _execute_node reports unregistered agents normally.
+        pending = list(nodes)
+        running: dict[str, int] = {}
+        resources: set[str] = set()
+        active: dict[concurrent.futures.Future[AssistantResponse], PlanNode] = {}
+        results: dict[str, AssistantResponse] = {}
+        workers = min(self.agent_registry.max_parallel_readonly, len(nodes))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers, thread_name_prefix="hinata-read") as pool:
+            while pending or active:
+                for node in list(pending):
+                    if len(active) >= workers:
+                        break
+                    resource = self._agent_resource_key(node.action)
+                    if running.get(node.agent_id, 0) >= limits[node.agent_id] or (resource and resource in resources):
+                        continue
+                    if self.tasks and task_id:
+                        self.tasks.start_step(task_id, ordinals[node.step_id])
+                    future = pool.submit(
+                        copy_context().run, partial(self._execute_node, node,
+                                                    task_id=task_id, confirmed=True, **kwargs),
+                    )
+                    active[future] = node
+                    pending.remove(node)
+                    running[node.agent_id] = running.get(node.agent_id, 0) + 1
+                    if resource:
+                        resources.add(resource)
+                done, _ = concurrent.futures.wait(active, return_when=concurrent.futures.FIRST_COMPLETED)
+                for future in done:
+                    node = active.pop(future)
+                    results[node.step_id] = future.result()
+                    running[node.agent_id] -= 1
+                    resources.discard(self._agent_resource_key(node.action))
+        return [(node, results[node.step_id]) for node in nodes]
 
     @staticmethod
     def _agent_resource_key(action: ActionRequest) -> str:

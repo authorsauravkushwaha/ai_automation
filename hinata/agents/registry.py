@@ -507,6 +507,7 @@ def default_agent_manifests() -> tuple[AgentManifest, ...]:
                 {"system_info", "hardware_profile", "executive_briefing", "list_processes", "list_windows"}
             ),
             max_risk_tier="low",
+            max_concurrency=2,  # Read-only diagnostics; still bounded by the global worker cap.
             readable_memory_namespaces=frozenset(),
             writable_memory_namespaces=frozenset(),
         ),
