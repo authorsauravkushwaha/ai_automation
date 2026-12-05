@@ -18,6 +18,7 @@ class AgentRuntimeV2IntegrationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.assistant = make_assistant(self.temp.name)
+        self.addCleanup(self.assistant.close)
         self.orchestrator = self.assistant.orchestrator
 
     def _specialist_runner(self, action: ActionRequest, agent_id: str) -> ActionResult:

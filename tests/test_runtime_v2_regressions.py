@@ -68,6 +68,7 @@ class ConfirmedPlanForwardingTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.assistant = make_assistant(self.temp.name)
+        self.addCleanup(self.assistant.close)
 
     def test_execute_plan_accepts_and_forwards_confirmed_plan(self) -> None:
         action = ActionRequest("system_info", {})
@@ -246,6 +247,7 @@ class IterativeLoopEndToEndTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.assistant = make_assistant(self.temp.name)
+        self.addCleanup(self.assistant.close)
         self.orchestrator = self.assistant.orchestrator
 
     def test_real_executor_loop_completes_and_persists_iterations(self) -> None:
