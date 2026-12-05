@@ -1,0 +1,55 @@
+name: Native platform acceptance
+
+on:
+  push:
+    paths:
+      - .github/workflows/platform-acceptance.yml
+      - scripts/kernel_oom_acceptance.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kernel-oom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - run: python scripts/kernel_oom_acceptance.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kernel-oom-evidence
+          path: evidence/
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e .
+      - name: Native Windows regression tests
+        run: python -m unittest tests.test_os_network_boundary tests.test_ultron_hardening -v
+      - name: Isolation acceptance (Sandbox unavailable on hosted runners)
+        shell: powershell
+        run: |
+          & ./scripts/windows_isolation_acceptance.ps1 -SkipSandbox -DataDir "$env:GITHUB_WORKSPACE/evidence/isolation"
+          if ($LASTEXITCODE -eq 2) { exit 0 }
+          exit $LASTEXITCODE
+      - name: Desktop acceptance (physical audio remains target-only)
+        if: always()
+        shell: powershell
+        run: |
+          & ./scripts/hardware_acceptance.ps1 -DataDir "$env:GITHUB_WORKSPACE/evidence/desktop"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-native-evidence
+          path: evidence/

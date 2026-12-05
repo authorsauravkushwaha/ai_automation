@@ -85,9 +85,9 @@ try {
             $script = Join-Path $DataDir ("probe_{0}.ps1" -f [guid]::NewGuid().ToString("N").Substring(0,8))
             @"
 `$made = $false
-try { `$c = New-Object Net.Sockets.TcpClient; `$iar = `$c.BeginConnect('{0}', {1}, `$null, `$null); `$ok = `$iar.AsyncWaitHandle.WaitOne(3000, `$false); if (`$ok -and `$c.Connected) { `$c.EndConnect(`$iar); `$made = $true }; `$c.Close() } catch { }
-if (`$made) {{ Write-Output CONNECTED; exit 1 }} else {{ Write-Output BLOCKED; exit 0 }}
-"@ -f $target[0], $target[1] | Set-Content -Path $script -Encoding ASCII
+try { `$c = New-Object Net.Sockets.TcpClient; `$iar = `$c.BeginConnect('__TARGET__', __PORT__, `$null, `$null); `$ok = `$iar.AsyncWaitHandle.WaitOne(3000, `$false); if (`$ok -and `$c.Connected) { `$c.EndConnect(`$iar); `$made = $true }; `$c.Close() } catch { }
+if (`$made) { Write-Output CONNECTED; exit 1 } else { Write-Output BLOCKED; exit 0 }
+"@.Replace("__TARGET__", [string]$target[0]).Replace("__PORT__", [string]$target[1]) | Set-Content -Path $script -Encoding ASCII
             $py = @"
 import sys, json
 sys.path.insert(0, r"$RepoRoot")
@@ -169,6 +169,7 @@ print(json.dumps(r))
     $failed = @($report.tests | Where-Object { $_.verdict -eq "FAIL" }).Count
     $passed = @($report.tests | Where-Object { $_.verdict -eq "PASS" }).Count
     if ($failed -gt 0) { $report.verdict = "FAIL" }
+    elseif (@($report.tests | Where-Object { $_.verdict -eq "NOT_RUN" }).Count -gt 0) { $report.verdict = "PARTIAL" }
     elseif ($passed -ge 1) { $report.verdict = "PASS" }
     else { $report.verdict = "PARTIAL" }
 }
