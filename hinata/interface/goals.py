@@ -59,7 +59,7 @@ class GoalDialog(QDialog):
         ):
             self.policy.addItem(label, mode)
         options.addWidget(self.policy, 1)
-        options.addWidget(QLabel("Maximum repair cycles:"))
+        options.addWidget(QLabel("Maximum goal cycles:"))
         self.cycles = QSpinBox()
         self.cycles.setRange(1, 5)
         self.cycles.setValue(3)

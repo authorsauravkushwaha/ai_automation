@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import tempfile
+import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from hinata.core.errors import TaskBudget
+from tests.helpers import make_assistant
 
 GUI_IMPORT_ERROR = ""
 try:
@@ -133,3 +138,55 @@ class AgentGoalUITests(unittest.TestCase):
         self.dialog.emergency_stop()
         self.assistant.emergency_stop.assert_called_once()
         self.assertIn("already in progress may finish", self.dialog.state_label.text())
+
+
+@unittest.skipIf(QApplication is None, GUI_IMPORT_ERROR)
+class AgentGoalDesktopIntegrationTests(unittest.TestCase):
+    """Real persistence, authorization and filesystem; only the model draft is scripted."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.application = QApplication.instance() or QApplication([])
+
+    def test_desktop_goal_executes_only_after_owner_approval_then_verifies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            assistant = make_assistant(directory)
+            dialog = None
+            try:
+                assistant.set_runtime_llm_enabled(True)
+                objective = "create folder Documents/desktop-goal"
+                draft = json.dumps({"type": "plan", "objective": objective, "steps": [
+                    {"tool": "create_folder", "arguments": {"path": "Documents/desktop-goal"}}
+                ]})
+                with patch.object(assistant.orchestrator, "_model_reply", return_value=draft):
+                    dialog = GoalDialog(assistant, draft=objective)
+                    dialog.start_goal()
+                    run_id = dialog.run_id
+                    self.assertTrue(run_id)
+
+                    def wait_for(state):
+                        deadline = time.monotonic() + 8
+                        while time.monotonic() < deadline:
+                            QApplication.processEvents()
+                            row = assistant.orchestrator.autonomous_goal_status(run_id)
+                            if row and row["state"] == state and not row["worker_alive"]:
+                                return row
+                            time.sleep(0.01)
+                        self.fail(f"Goal never reached {state}: {row}")
+
+                    wait_for("AWAITING_APPROVAL")
+                    destination = Path(directory) / "Documents" / "desktop-goal"
+                    self.assertFalse(destination.exists())
+                    dialog.poll()
+                    self.assertTrue(dialog.approve_button.isEnabled())
+                    with patch.object(dialog, "_confirm_plan", return_value=True):
+                        dialog.approve_button.click()
+                    wait_for("SUCCEEDED")
+                    self.assertTrue(destination.is_dir())
+                    dialog.poll()
+                    self.assertIn("SUCCEEDED", dialog.details.toPlainText())
+            finally:
+                if dialog is not None:
+                    dialog.close()
+                    dialog.deleteLater()
+                assistant.close()

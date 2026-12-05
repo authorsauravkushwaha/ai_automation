@@ -13,7 +13,7 @@ path, PIN, offline and cancellation policies still enforced.
 3. Describe a concrete outcome, destination and constraints. For example:
    `create folder Documents/project-notes and check that it exists`.
 4. Leave **Approve plans first** selected, or explicitly select automatic
-   low-risk/offline steps. Set the repair-cycle limit (1–5), then **Start goal**.
+   low-risk/offline steps. Set the goal-cycle limit (1–5, including the first attempt), then **Start goal**.
 5. Inspect the selected run's live state, summary and persisted task steps/evidence.
    Inference and tool work run on the existing background worker, not the Qt thread.
 6. When a plan is awaiting approval, select **Review and approve plan** and inspect
@@ -40,7 +40,7 @@ continuation from an unreviewed clarification answer in this UI.
   a PIN or grant a Commander Lease.
 - The runtime's configured limits cap each execution phase, including approved
   resume phases. User-supplied goal limits can lower, not raise, those ceilings.
-  Lower limits and selected repair-cycle caps persist through plan approval.
+  Lower limits and selected goal-cycle caps persist through plan approval.
   This is cooperative process budgeting, not OS resource isolation; it is not a
   claim of one cumulative wall-clock budget across time spent awaiting an owner.
 - Run/task details are displayed as plain text with normal redaction, not interpreted
