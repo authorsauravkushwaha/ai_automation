@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from hinata.core.errors import BudgetTracker, CancellationToken, ClassifiedError, TaskBudget
@@ -70,6 +71,23 @@ class AgentRuntimeV2:
         self._tokens: dict[str, CancellationToken] = {}
         orchestrator.tracer.recover_interrupted_runs()
 
+    def _goal_budget(self, supplied: dict[str, Any] | None) -> TaskBudget:
+        """An owner goal may lower configured limits, never silently raise them."""
+        base = self.orchestrator.default_budget
+        values = {} if supplied is None else supplied
+        if not isinstance(values, dict) or set(values) - set(base.to_dict()):
+            raise ValueError("Unsupported goal budget fields")
+        bounded = {}
+        for key, value in values.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError("Goal budget values must be finite numbers")
+            if not key.endswith("seconds") and type(value) is not int:
+                raise ValueError("Goal budget counters must be integers")
+            if value < 0 or (value == 0 and key != "max_replans"):
+                raise ValueError("Goal budget must be positive (max_replans may be zero)")
+            bounded[key] = min(value, getattr(base, key))
+        return replace(base, **bounded)
+
     def start_goal(
         self, request_text: str, *, autonomy_mode: str = "LOW_RISK_AUTONOMY",
         max_cycles: int = 3, budget: dict[str, Any] | None = None,
@@ -80,12 +98,13 @@ class AgentRuntimeV2:
         if autonomy_mode not in {"SUGGEST_ONLY", "APPROVED_PLAN", "LOW_RISK_AUTONOMY", "OFFLINE_AUTONOMY"}:
             raise ValueError("Unsupported autonomy mode")
         cycles = max(1, min(int(max_cycles), 5))
+        budget = self._goal_budget(budget).to_dict()
         with self._jobs_lock:
             if len(self._jobs) >= 16:
                 raise RuntimeError("Background goal queue is full; wait for a run to finish or cancel one")
         run_id, _ = self.orchestrator.tracer.start_run(
             user_goal=request_text.strip(), source="background_agent", autonomy_mode=autonomy_mode,
-            budget=budget or {},
+            budget=budget or {}, contract={"max_cycles": cycles},
         )
         self.orchestrator.tracer.update_run(
             run_id, state="QUEUED", summary="Goal accepted into the durable agent queue; execution is starting."
@@ -124,6 +143,7 @@ class AgentRuntimeV2:
         except (TypeError, json.JSONDecodeError):
             final_evidence = {}
         row["pending_gate"] = final_evidence.get("pending_gate", {}) if isinstance(final_evidence, dict) else {}
+        row["evidence"] = final_evidence
         with self._jobs_lock:
             worker = self._jobs.get(run_id)
             row["worker_alive"] = bool(worker and worker.is_alive())
@@ -149,7 +169,7 @@ class AgentRuntimeV2:
         if type(approved) is not bool:
             raise ValueError("Approval decision must be a boolean")
         row = self.orchestrator.memory.database.fetch_one(
-            "SELECT run_id, task_id, user_goal, autonomy_mode, state, final_evidence_json "
+            "SELECT run_id, task_id, user_goal, autonomy_mode, state, final_evidence_json, budget_json, contract_json "
             "FROM agent_runs WHERE run_id = ?", (run_id,),
         )
         if row is None:
@@ -175,6 +195,8 @@ class AgentRuntimeV2:
             worker = self._jobs.get(run_id)
             if worker is not None and worker.is_alive():
                 raise ValueError("Goal run already has an active worker")
+        resume_budget = self._goal_budget(json.loads(row.get("budget_json") or "{}")).to_dict()
+        resume_cycles = max(1, min(int(json.loads(row.get("contract_json") or "{}").get("max_cycles", 3)), 5))
         token = self.orchestrator.cancellations.create_token(run_id)
         self.orchestrator.tracer.update_run(
             run_id, state="QUEUED", summary="Owner approved the exact persisted plan; execution is resuming.",
@@ -187,7 +209,7 @@ class AgentRuntimeV2:
                     self.run_goal(
                         str(row["user_goal"]), autonomy_mode=str(row["autonomy_mode"]),
                         task_id=task_id, cancel_token=token, skip_clarification=True,
-                        existing_run_id=run_id, confirmed_plan=True,
+                        existing_run_id=run_id, confirmed_plan=True, budget=resume_budget, max_cycles=resume_cycles,
                     )
             finally:
                 self.orchestrator.cancellations.release_token(token)
@@ -282,14 +304,7 @@ class AgentRuntimeV2:
         confirmed_plan: bool = False,
     ) -> GoalRunResult:
         run_id = f"goal-{uuid.uuid4().hex[:12]}"
-        cfg = budget or {}
-        tracker = BudgetTracker(TaskBudget(
-            max_iterations=max(1, min(int(cfg.get("max_iterations", 16)), 64)),
-            max_model_calls=max(1, min(int(cfg.get("max_model_calls", 16)), 100)),
-            max_tool_calls=max(1, min(int(cfg.get("max_tool_calls", 24)), 128)),
-            max_replans=max(0, min(int(cfg.get("max_replans", 2)), 8)),
-            max_duration_seconds=max(1.0, min(float(cfg.get("max_duration_seconds", 180)), 3600.0)),
-        ))
+        tracker = BudgetTracker(self._goal_budget(budget))
         token = cancel_token or self.orchestrator.cancellations.create_token(run_id)
         cycles_cap = max(1, min(int(max_cycles), 5))
         task_id_now = task_id
@@ -305,7 +320,7 @@ class AgentRuntimeV2:
         else:
             started_run, _ = self.orchestrator.tracer.start_run(
                 user_goal=request_text, source="agent", autonomy_mode=autonomy_mode,
-                task_id=task_id or None, budget=tracker.snapshot(),
+                task_id=task_id or None, budget=tracker.budget.to_dict(),
             )
 
         try:
@@ -324,7 +339,10 @@ class AgentRuntimeV2:
                         clarification={"ambiguities": list(analysis.ambiguities), "questions": questions},
                         budget=tracker.snapshot(),
                     )
-                    self.orchestrator.tracer.update_run(started_run, state="CLARIFYING", summary=result.summary)
+                    self.orchestrator.tracer.update_run(
+                        started_run, state="CLARIFYING", summary=result.summary,
+                        final_evidence={"clarification": result.clarification},
+                    )
                     return result
 
             for cycle in range(1, cycles_cap + 1):

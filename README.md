@@ -794,3 +794,17 @@ local Hugging Face causal LM, using explicitly supplied licensed data. Both path
 run offline after dependencies/checkpoints are installed and remain separate from
 the live assistant until evaluated. See [HINATA model training](docs/HINATA_MODEL_TRAINING.md)
 for commands, measured smoke results, resource limits and ownership/licensing boundaries.
+
+### Give HINATA a goal, not just a question
+
+Click **Run goal…** beside **Send**, describe an outcome, choose the approval
+policy, and click **Start goal**. This uses the durable agent runtime: plan →
+execute permitted tools → inspect evidence → bounded repair when needed.
+Normal **Send** remains fast chat; opening the goal window does not start work.
+
+The goal window shows persisted run/task state and step evidence, supports explicit
+plan review/approval or denial, and offers selected-run cancellation and Emergency
+stop. It defaults to **Approve plans first**; automatic low-risk execution is a
+separate explicit choice. Background goals continue when the window closes, but
+application shutdown requests cancellation. Incomplete runs are not blindly replayed.
+See [desktop agent goals](docs/DESKTOP_AGENT_GOALS.md) for limitations and controls.

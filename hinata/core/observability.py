@@ -86,6 +86,12 @@ class TraceRecorder:
         with self._lock:
             self._metrics["tasks_started"] += 1
         safe_goal = str(redact_value(user_goal))[:4000]
+        safe_budget = redact_value(budget or {})
+        # This schema field is a numeric inference quota, not a credential.
+        # Keep its value durable so approval/resume cannot reset a lower cap.
+        generation_cap = (budget or {}).get("max_tokens")
+        if type(generation_cap) is int and 0 <= generation_cap <= 1_000_000:
+            safe_budget["max_tokens"] = generation_cap
         self.database.execute(
             """INSERT INTO agent_runs(
                 run_id, task_id, trace_id, source, user_goal, autonomy_mode, state,
@@ -100,7 +106,7 @@ class TraceRecorder:
                 autonomy_mode,
                 model_identity[:200],
                 json.dumps(redact_value(contract or {}), ensure_ascii=False),
-                json.dumps(redact_value(budget or {}), ensure_ascii=False),
+                json.dumps(safe_budget, ensure_ascii=False),
             ),
         )
         self.record_event(

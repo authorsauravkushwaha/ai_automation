@@ -37,6 +37,7 @@ from hinata.interface.canvas import NeuralCore, OrbLogo, SceneCanvas
 from hinata.interface.components import ConversationView, StatusPill, ThinkingSelector, Worker
 from hinata.interface.control_center import AgentControlCenterDialog
 from hinata.interface.dialogs import EnrollmentDialog, MemoryDialog, SettingsDialog, StatusDialog
+from hinata.interface.goals import GoalDialog
 from hinata.interface.styles import STYLE_SHEET
 from hinata.speech.microphone import HandsFreeSettings
 from hinata.speech.replies import speaking_enabled, spoken_reply
@@ -97,6 +98,7 @@ class _MainWindowSlices(QMainWindow):
         def handle_response(self, *args: Any, **kwargs: Any) -> Any: ...
         def offer_model_download(self, *args: Any, **kwargs: Any) -> Any: ...
         def open_control_center(self, *args: Any, **kwargs: Any) -> Any: ...
+        def open_goal_dialog(self, *args: Any, **kwargs: Any) -> Any: ...
         def open_enrollment(self, *args: Any, **kwargs: Any) -> Any: ...
         def open_memory(self, *args: Any, **kwargs: Any) -> Any: ...
         def open_settings(self, *args: Any, **kwargs: Any) -> Any: ...
@@ -517,6 +519,10 @@ class WindowChromeMixin(_MainWindowSlices):
         input_row.addWidget(self.microphone_button)
         input_row.addWidget(self.input, 1)
         input_row.addWidget(self.send_button)
+        goal_button = QPushButton("Run goal…")
+        goal_button.setToolTip("Open an explicit bounded agent goal: plan, act, check and repair. Nothing starts until you click Start goal.")
+        goal_button.clicked.connect(self.open_goal_dialog)
+        input_row.addWidget(goal_button)
         input_row.addWidget(self.browser_retry_button)
         outer.addLayout(input_row)
 
@@ -660,6 +666,9 @@ class WindowChromeMixin(_MainWindowSlices):
         dialog = MemoryDialog(self.assistant, self)
         dialog.actionRequested.connect(self.submit_text)
         dialog.exec()
+
+    def open_goal_dialog(self) -> None:
+        GoalDialog(self.assistant, self, draft=self.input.text()).exec()
 
     def open_control_center(self) -> None:
         AgentControlCenterDialog(self.assistant, self).exec()

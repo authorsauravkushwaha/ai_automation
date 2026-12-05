@@ -49,6 +49,19 @@ class DesktopTests(unittest.TestCase):
         self.assistant.close()
         self.temporary.cleanup()
 
+    def test_run_goal_opens_explicit_dialog_without_dispatching_chat(self) -> None:
+        from PySide6.QtWidgets import QPushButton
+
+        self.window.input.setText("Inspect my project")
+        button = next(b for b in self.window.findChildren(QPushButton) if b.text() == "Run goal…")
+        with patch("hinata.interface.main_window.GoalDialog") as dialog, \
+                patch.object(self.assistant, "process_text") as chat:
+            button.click()
+        dialog.assert_called_once_with(self.assistant, self.window, draft="Inspect my project")
+        dialog.return_value.exec.assert_called_once()
+        chat.assert_not_called()
+        self.assertEqual(self.window.input.text(), "Inspect my project")
+
     def test_required_desktop_controls_exist(self) -> None:
         self.assertIsNotNone(self.window.microphone_button)
         self.assertIsNotNone(self.window.input)
