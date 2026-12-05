@@ -1,0 +1,30 @@
+{
+  "schema": "hinata.training/v1",
+  "mode": "scratch",
+  "initialization": "random",
+  "base_model": null,
+  "base_license": null,
+  "data_license": "Synthetic examples authored for this repository; MIT",
+  "datasets": {
+    "train": {
+      "sha256": "b5f3d52e0e23124f899b3ed6006cd598bb3ba5c627d93edf8631a81dd828c50e",
+      "rows": 6
+    },
+    "validation": {
+      "sha256": "b20b163bff61c49f020faa05b3e9634c8730522b229f3faa1d154c3c88f4f6cd",
+      "rows": 2
+    }
+  },
+  "seed": 42,
+  "steps": 3,
+  "context": 128,
+  "learning_rate": 0.0001,
+  "parameters": 866048,
+  "torch": "2.6.0+cu124",
+  "device": "cpu",
+  "validation_loss_before": 6.243152379989624,
+  "validation_loss_after": 5.979320287704468,
+  "last_train_loss": 5.7550950050354,
+  "prompt_format": "User: {prompt}\\nHINATA: ",
+  "status": "experimental; not approved for assistant deployment"
+}

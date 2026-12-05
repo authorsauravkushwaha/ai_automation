@@ -767,3 +767,11 @@ scaffold, **not** a completed custom project.
 run sandboxed project checks, but it does not take unlimited control of the PC or
 guarantee that every task is finished correctly. Confirmation, PIN, and human
 review remain in place even when voice replies are enabled.
+
+### Experimental HINATA model training
+
+Train new tiny model weights from random initialization, or fine-tune an existing
+local Hugging Face causal LM, using explicitly supplied licensed data. Both paths
+run offline after dependencies/checkpoints are installed and remain separate from
+the live assistant until evaluated. See [HINATA model training](docs/HINATA_MODEL_TRAINING.md)
+for commands, measured smoke results, resource limits and ownership/licensing boundaries.

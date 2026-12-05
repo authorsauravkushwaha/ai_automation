@@ -22,6 +22,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+# Opt-in offline training; never installed by the desktop bootstrap.
+training = ["torch>=2.6,<3", "transformers>=4.45,<5", "tokenizers>=0.20,<1", "safetensors>=0.4,<1"]
 secure-storage = ["cryptography==48.0.1"]
 # 6.12.0 aborts with a shiboken refcount error (none_dealloc) while QPainter
 # paints the animated desktop backdrop; 6.11.x and earlier are stable.

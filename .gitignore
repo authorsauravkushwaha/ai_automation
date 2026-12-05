@@ -56,3 +56,7 @@ eval-results/
 # Downloaded validation browsers, native libraries, and other local tooling
 .cache/
 *.mp4
+
+# Private training corpora and model checkpoints
+training-data/
+training-runs/
