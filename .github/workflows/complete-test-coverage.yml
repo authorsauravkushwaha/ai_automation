@@ -33,6 +33,8 @@ jobs:
         shell: bash
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libdbus-1-3 libxkbcommon0 fonts-dejavu-core
       - name: Prepare real local models for isolated offline acceptance
         if: runner.os == 'Linux'
         shell: bash

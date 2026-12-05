@@ -63,7 +63,10 @@ class JarvisFleetTests(unittest.TestCase):
 
     def test_ollama_service_caps_resident_models(self) -> None:
         service = OllamaService(OllamaConfig())
-        with patch("hinata.core.ollama_service.subprocess.Popen") as popen:
+        # This unit test checks spawn options, not whether the developer/CI
+        # machine happens to have a live Ollama listener from acceptance tests.
+        with patch.object(service, "_is_already_listening", return_value=False), \
+                patch("hinata.core.ollama_service.subprocess.Popen") as popen:
             self.assertTrue(service._spawn_server("ollama"))
         environment = popen.call_args.kwargs["env"]
         self.assertEqual(environment["OLLAMA_HOST"], "127.0.0.1:11434")
