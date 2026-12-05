@@ -15,16 +15,19 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate
 # macOS/Linux: source .venv/bin/activate
 python -m pip install -e ".[dev,documents]"
-python -m unittest discover -s tests -q
+python scripts/run_tests.py --fail-on-skip --report eval-results/tests.json
 ruff check hinata tests scripts
 mypy hinata
 ```
 
 For the Windows desktop, install `.[gui]`; audio and other extras are listed in
 `pyproject.toml`. Do not download models or install heavy packages unless you
-need them for your work. The suite skips optional features when dependencies or
-platform capabilities are unavailable; report skips and real-device tests
-separately from simulated tests. See the [offline isolation guide](docs/OFFLINE_ISOLATION.md)
+need them for your work. For complete validation, install the test dependencies and use the no-skips
+runner above. A missing prerequisite must not be reported as a complete pass.
+The Complete test coverage CI gate merges real per-test results from Linux and
+Windows; it requires every discovered ID to pass somewhere and rejects failures
+even if the same test passes on another host. Report real-device tests separately
+from simulated tests. See the [offline isolation guide](docs/OFFLINE_ISOLATION.md)
 for the opt-in real-model acceptance test.
 
 ## Making changes

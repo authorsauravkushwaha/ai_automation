@@ -8,6 +8,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,7 +55,17 @@ def main() -> int:
         raise SystemExit("Python compilation failed")
     suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
     discovered = list(test_ids(suite))
-    result = unittest.TextTestRunner(verbosity=2, resultclass=ReportingResult).run(suite)
+    result = cast(ReportingResult, unittest.TextTestRunner(verbosity=2, resultclass=ReportingResult).run(suite))
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # Check annotations remain readable through the GitHub API even when a
+        # client cannot reach the separate artifact/log storage hosts.
+        for test, text in [*result.failures, *result.errors]:
+            message = (test.id() + "\n" + text)[-3500:]
+            escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print("::error title=Test failure::" + escaped)
+        summary = json.dumps({"passed": len(result.passed), "tests_run": result.testsRun,
+                              "skipped": [{"id": t.id(), "reason": r} for t, r in result.skipped]})
+        print("::notice title=Test coverage summary::" + summary.replace("%", "%25"))
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(make_report(result, discovered), indent=2) + "\n", encoding="utf-8")

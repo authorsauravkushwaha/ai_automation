@@ -605,12 +605,27 @@ Wake-word support is experimental and disabled to avoid continuous resource use.
 ## Tests and verification
 
 ```bat
-.\.venv\Scripts\python.exe scripts\run_tests.py
+.\.venv\Scripts\python.exe scripts\run_tests.py --fail-on-skip --report eval-results\tests.json
 .\hinata.cmd --no-llm ask "system info"
 .\hinata.cmd doctor
 ```
 
 Tests cover schema and model-plan rejection, bounded plan approval/execution and stop handling, path traversal, bounded file operations, PIN hashing, memory search/export/deletion, approval flows, uncertain voice rejection, CLI recovery, optional speaker-profile logic, and desktop construction when PySide6 is installed. CI runs the portable suite on Ubuntu and Windows and builds the desktop offscreen on Windows.
+
+**No-skips validation:** `--fail-on-skip` returns a nonzero exit code if any test
+is skipped. The JSON report records every discovered ID, pass, failure and skip
+reason. Install `.[gui,documents,secure-storage]`, NumPy, tree-sitter,
+tree-sitter-powershell and Playwright to enable the optional dependency tests;
+prepare real Chromium and real Ollama chat/embedding models separately for the
+opt-in acceptance tests. Do not replace these with mocks to get a green result.
+
+The **Complete test coverage** workflow runs the full suite on Windows and Linux,
+including real Chromium and (on Linux) preloaded-model offline acceptance. Its
+final gate requires **every test ID to pass on at least one target host** and
+rejects any reported failure. A Linux skip of a Windows-only test is not accepted
+as coverage: that exact test must pass on Windows, and vice versa. Missing host
+reports also fail the gate. This is cross-platform execution coverage, not a
+claim that Linux can execute Windows binaries or validate physical devices.
 
 Microphone quality, real speaker scores, SAPI/Piper audio, Windows focus/typing behavior, and Ollama model downloads still need validation on your physical Windows laptop. The portable test suite does not pretend to verify physical devices.
 
