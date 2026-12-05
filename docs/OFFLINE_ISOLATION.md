@@ -234,7 +234,10 @@ Isolation reports now return PARTIAL rather than PASS when any backend is NOT_RU
 The native probe template uses literal token replacement, avoiding PowerShell
 `-f` interpreting script-block braces as formatting directives.
 
-No native CI execution result is claimed merely because this workflow exists.
-At implementation time the new workflow was not listed by the Actions API;
-reading repository Actions permissions returned HTTP 403 (integration access).
-Check the workflow run and its artifacts before promoting any target-only status.
+Native execution: [Actions run 47525630510](https://github.com/authorsauravkushwaha/ai_automation/actions/runs/47525630510)
+completed with **kernel-oom PASS** (11 seconds). Windows native regression tests
+passed; isolation acceptance and desktop acceptance failed. These are now executed
+failures, not NOT_RUN and not a completed Windows fix. Evidence artifacts were
+uploaded. Fetching their Azure-hosted payloads and Actions-hosted logs from this
+sandbox failed at the outbound-host boundary, so the Windows failure details have
+not been diagnosed here. Inspect `windows-native-evidence` in that run.
