@@ -215,3 +215,26 @@ python -m unittest tests.test_real_offline_acceptance -v
 A pass does not evaluate model answer quality, speech hardware, Windows, GUI, or
 all possible network paths. The namespace caveats above still apply. This test
 has not been run against real models in the current environment.
+
+### Native CI acceptance (follow-up)
+
+`.github/workflows/platform-acceptance.yml` runs native Windows isolation and
+UIA/desktop acceptance on a hosted Windows runner, and
+`scripts/kernel_oom_acceptance.py` on an Ubuntu Docker host. Reports are uploaded
+as `windows-native-evidence` and `kernel-oom-evidence`, including on failure.
+The OOM gate requires Docker's `OOMKilled=true`, exit 137, and verified equal
+128 MiB memory/swap limits; a generic crash or SIGKILL cannot pass. The container
+has networking disabled and is forcibly removed in cleanup.
+
+This closes the *missing runnable kernel-OOM test*, not physical-device acceptance:
+a memory-cgroup OOM is not the physical device's global OOM selection policy.
+Windows Sandbox is explicitly skipped on hosted runners. Missing physical audio
+or manual results remain visible in the desktop JSON; they are not waived.
+Isolation reports now return PARTIAL rather than PASS when any backend is NOT_RUN.
+The native probe template uses literal token replacement, avoiding PowerShell
+`-f` interpreting script-block braces as formatting directives.
+
+No native CI execution result is claimed merely because this workflow exists.
+At implementation time the new workflow was not listed by the Actions API;
+reading repository Actions permissions returned HTTP 403 (integration access).
+Check the workflow run and its artifacts before promoting any target-only status.

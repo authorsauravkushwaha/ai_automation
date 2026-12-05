@@ -222,6 +222,7 @@ def _render_probe_template(body: str) -> str:
     """Apply the here-string escape + `-f` rendering to produce the probe file text."""
     rendered = body.replace("`$", "$")  # here-string escape -> literal $
     rendered = rendered.replace("{0}", "1.1.1.1").replace("{1}", "53")
+    rendered = rendered.replace("__TARGET__", "1.1.1.1").replace("__PORT__", "53")
     rendered = rendered.replace("{{", "\x00").replace("}}", "\x01")
     rendered = rendered.replace("\x00", "{").replace("\x01", "}")
     return rendered
