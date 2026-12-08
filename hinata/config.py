@@ -136,8 +136,8 @@ class OllamaConfig:
                 raise ConfigError(f"{label} must be a local Ollama model tag (alphanum, ., _, :, -, /, @, +)")
         if not isinstance(self.embedding_model, str) or not self.embedding_model or len(self.embedding_model) > 150 or self.embedding_model != self.embedding_model.strip() or "\x00" in self.embedding_model:
             raise ConfigError("ollama.embedding_model must be a local model name of at most 150 characters")
-        if not isinstance(self.hardware_profile, str) or self.hardware_profile not in {"auto", "conservative_cpu", "balanced", "accelerated", "lenovo_loq_i5"}:
-            raise ConfigError("ollama.hardware_profile must be auto, conservative_cpu, balanced, accelerated, or lenovo_loq_i5")
+        if not isinstance(self.hardware_profile, str) or self.hardware_profile not in {"auto", "conservative_cpu", "balanced", "accelerated", "lenovo_loq_i5", "low_memory"}:
+            raise ConfigError("ollama.hardware_profile must be auto, conservative_cpu, balanced, accelerated, lenovo_loq_i5, or low_memory")
         for numeric_label, raw_value, low, high in (
             ("ollama.timeout_seconds", self.timeout_seconds, 1, 600),
             ("ollama.max_tokens", self.max_tokens, 16, 4096),

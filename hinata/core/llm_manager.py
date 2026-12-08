@@ -131,7 +131,14 @@ class LLMManager:
         batch_size: int | None = None
         profile_name = cfg.hardware_profile
 
-        if profile_name == "conservative_cpu":
+        if profile_name == "low_memory":
+            # Bound host/KV allocations without disabling Ollama's GPU detection.
+            # Unlike auto/accelerated, never inflate context on a 4 GB host.
+            threads = min(threads, 2)
+            ctx = min(ctx, 2048)
+            max_tok = min(max_tok, 256)
+            batch_size = 64
+        elif profile_name == "conservative_cpu":
             gpu_layers = 0
             batch_size = 128
         else:
@@ -176,7 +183,7 @@ class LLMManager:
                 batch_size = 512
 
         # Keep ContextManager synchronized with effective context window.
-        self.context_manager.max_context_tokens = max(self.context_manager.max_context_tokens, ctx)
+        self.context_manager.max_context_tokens = ctx if cfg.hardware_profile == "low_memory" else max(self.context_manager.max_context_tokens, ctx)
         self._runtime_tuning = {
             "profile_name": profile_name,
             "threads": threads,
@@ -191,7 +198,7 @@ class LLMManager:
         tuning = self._resolve_runtime_tuning()
         options: dict[str, Any] = {
             "temperature": self.config.temperature,
-            "num_predict": self.config.max_tokens if num_predict is None else num_predict,
+            "num_predict": tuning["max_tokens"] if num_predict is None else num_predict,
             "num_ctx": tuning["context_tokens"],
             "num_thread": tuning["threads"],
         }

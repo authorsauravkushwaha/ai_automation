@@ -1,0 +1,34 @@
+# Opt-in 4 GB SYSTEM RAM preset, including NVIDIA-equipped PCs.
+# Use: hinata.cmd --config config.4gb.example.toml --fast gui
+# Install once while online: ollama pull qwen2.5:0.5b-instruct-q4_K_M
+[ollama]
+model = "qwen2.5:0.5b-instruct-q4_K_M"
+provider = "ollama"
+hardware_profile = "low_memory"
+context_tokens = 2048
+max_tokens = 256
+threads = 2
+keep_alive = "30s"
+auto_pull = false
+allow_model_fallback = false
+strict_model_pin = true
+# Share one small model; do not activate the multi-model fleet on 4 GB RAM.
+planner_model = ""
+coding_model = ""
+reviewer_model = ""
+vision_model = ""
+
+[thinking]
+mode = "off"
+
+[agentic]
+ultron_enabled = false
+max_parallel_readonly = 1
+
+[speech]
+whisper_model = "tiny"
+whisper_compute_type = "int8"
+tts_backend = "pyttsx3"
+
+[wake_word]
+enabled = false
