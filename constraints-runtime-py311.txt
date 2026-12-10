@@ -1,0 +1,27 @@
+# Direct optional-runtime versions selected for CPython 3.11. This is a
+# compatibility constraint set, not a transitive lock; use the generated
+# requirements-optional-linux-py311.lock for the tested Linux profile.
+# Refresh deliberately and review all dependency changes before updating.
+PySide6-Essentials==6.11.1
+numpy==1.26.4
+sounddevice==0.5.6
+faster-whisper==1.2.1
+vosk==0.3.45
+pyttsx3==2.99
+pypdf==7.1.0
+pycaw==20260927
+resemblyzer==0.1.4
+openwakeword==0.6.0
+onnxruntime==1.32.0
+sqlcipher3-binary==0.6.0
+cryptography==48.0.1
+hnswlib==0.8.0
+torch==2.15.0
+diffusers==0.43.0
+transformers==5.27.0
+accelerate==1.16.0
+safetensors==0.8.0
+huggingface-hub==2.7.0
+Pillow==13.0.0
+playwright==1.65.3
+selenium==4.54.0

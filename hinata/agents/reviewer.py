@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ast
 import hashlib
-from html.parser import HTMLParser
 import io
 import json
 import os
@@ -11,11 +10,12 @@ import re
 import shutil
 import subprocess
 import tomllib
-from xml.etree import ElementTree as ET
 import zipfile
 from dataclasses import asdict, dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from hinata.automation.app_control import AutomationError
 from hinata.automation.file_manager import FileManager
@@ -760,8 +760,16 @@ class ObjectiveAcceptanceEngine:
         steps: tuple[ActionRequest, ...],
         evaluations: list[CriterionEvaluation],
     ) -> dict[str, Any]:
+        llm = self.llm
+        if llm is None:
+            return {
+                "performed": False,
+                "verdict": "accept",
+                "note": "Model critique unavailable; deterministic checks remain authoritative",
+                "correlated_model_warning": True,
+            }
         correlated = True
-        router = getattr(self.llm, "router", None)
+        router = getattr(llm, "router", None)
         if router is not None and hasattr(router, "roles_correlated"):
             try:
                 correlated = bool(router.roles_correlated("planner", "reviewer"))
@@ -775,7 +783,7 @@ class ObjectiveAcceptanceEngine:
             "verified_criteria": [ev.to_dict() for ev in evaluations],
         }
         try:
-            raw = self.llm.chat(
+            raw = llm.chat(
                 [{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
                 (
                     "You are HINATA's skeptical independent Reviewer. Check whether the executed tools and "
@@ -797,7 +805,7 @@ class ObjectiveAcceptanceEngine:
                 "performed": True,
                 "verdict": verdict,
                 "reason": str(redact_value(parsed.get("reason", "")))[:300],
-                "reviewer_model": str(getattr(self.llm, "last_model_identity", "")),
+                "reviewer_model": str(getattr(llm, "last_model_identity", "")),
                 "correlated_model_warning": correlated,
             }
         except Exception as exc:

@@ -1,8 +1,14 @@
-# Ultron / HINATA: 100 current weaknesses
+# Ultron / HINATA: 100-point weakness audit (historical snapshot)
 
-**Date:** 2026-11-27 (UTC)  
-**Scope:** working tree on `arena/041b9d6a-ai-automation`, based on `4b46cd16150fd83b6892ced126a23304e3dd117a`, including the uncommitted Ultron/default-startup changes.  
-**Purpose:** identify weaknesses, not silently repair them. No production code was changed for this audit. Earlier audit reports describe different trees; their claims of fixes are not proof that this tree is sound.
+**Audit date:** 2026-11-27 (UTC)
+**Historical scope:** working tree on `arena/041b9d6a-ai-automation`, based on `4b46cd16150fd83b6892ced126a23304e3dd117a`, including that tree's uncommitted Ultron/default-startup changes.
+**Status:** this register records findings open on that snapshot. It is not a claim that all 100 remain open on the current branch; see the reconciliation below before using the recommendations.
+
+## Current-branch reconciliation (2026-12-10)
+
+The 36 non-destructive probes in `scripts/audit_ultron_weaknesses.py` were rerun against the current working tree after correcting stale probe expectations. Result: **0 reproduced, 36 not reproduced, 0 inconclusive**. The zero-tool schedule probe now observes actual dispatch rather than merely checking that the scheduler entered `process_text`; probes treat expected validation refusals as safe outcomes. Exit status is zero only when no weakness reproduces and no probe is inconclusive.
+
+This does **not** close all 100 historical entries: only those 36 paths were dynamically re-probed. The remaining source-backed, design, and validation findings still need an item-by-item review; do not count them as confirmed current defects without reproducing them. The current branch also repairs the quality gate, iterative specialist output validation, approved-plan forwarding, and Windows test cleanup. Adoption evidence and remaining release gaps are summarized in [the adoption review](ADOPTION_REVIEW.md).
 
 ## Executive assessment
 
@@ -33,15 +39,14 @@ Severity: **27 high, 69 medium, 4 low**. High severity does not imply a remotely
 7. **U001/U002 — Ultron startup overrides saved settings:** saved thinking `off` and `SUGGEST_ONLY` are replaced unless the separate Ultron flag is disabled.
 8. **U091 — quality gate currently fails:** one Ruff B023 warning in the previously added Ultron test breaks the configured CI quality job.
 
-## Evidence and reproducibility
+## Evidence recorded at the historical audit date
 
 - Full portable suite: **681 tests, 626 passed, 55 skipped**, run again under coverage.
 - Statement coverage: **61%** (16,532 statements, 6,469 missed). This measures this Linux/core environment, not aggregate Windows/GUI CI coverage; subprocess coverage is not automatically collected.
 - `mypy hinata`: **success, 87 source files**.
 - `ruff check hinata tests scripts`: **one existing B023 failure** at `tests/test_ultron_automation.py:161`. It is a CI blocker, not a demonstrated runtime closure bug: the callback is called synchronously here.
-- **36 isolated behavioral probes** accompany this report. They use temporary directories and mocked dispatch/subprocesses where appropriate. No external website, real credential, real destructive tool, or real model is required.
-- Probe output: [`audits/ultron-probes.json`](audits/ultron-probes.json).
-- Probe source: [`../scripts/audit_ultron_weaknesses.py`](../scripts/audit_ultron_weaknesses.py).
+- The **36 isolated behavioral probes** are implemented in [`scripts/audit_ultron_weaknesses.py`](../scripts/audit_ultron_weaknesses.py). They use temporary directories and mocked dispatch/subprocesses where appropriate. No external website, real credential, real destructive tool, or real model is required.
+- Raw probe output is not committed; rerun the script to reproduce the current result.
 
 ```sh
 python scripts/audit_ultron_weaknesses.py
@@ -52,7 +57,7 @@ python -m coverage run --source=hinata scripts/run_tests.py
 python -m coverage report
 ```
 
-The probe program exits successfully when all documented behaviors reproduce. **That means weaknesses were observed, not that security tests passed.** Some probes use symlinks and were executed on Linux; Windows symlink privileges/native behavior remain untested. Tooling was installed in ignored `.venv`; raw scratch logs are not deliverables.
+The current probe program exits nonzero if any weakness reproduces or any probe is inconclusive; the 2026-12-10 run produced 0/36 reproduced weaknesses. This is targeted regression evidence, not a complete security audit. Some probes use symlinks and were executed on Linux; Windows symlink privileges/native behavior remain untested. Raw scratch logs are not deliverables.
 
 ### Reading the register
 

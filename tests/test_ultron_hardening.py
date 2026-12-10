@@ -24,7 +24,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 from hinata.automation.app_control import AutomationError
 from hinata.automation.web_automation import FillPlan, WebAutomation
-from hinata.automation.workspace import IsolatedSandboxRunner
+from hinata.automation.workspace import IsolatedSandboxRunner, _linux_netns_supported
 from hinata.core.types import ActionRequest
 from hinata.security.browser_egress import BrowserEgress, guarded_page
 from hinata.security.local_protection import (
@@ -186,6 +186,85 @@ class ProcessSupervisionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         with patch("hinata.automation.workspace._linux_netns_supported", return_value=False):
             self.runner = IsolatedSandboxRunner()
+
+    @staticmethod
+    def _native_child_connect_command(port: int) -> list[str]:
+        child_code = (
+            "import ctypes, socket, sys\n"
+            "class SockAddrIn(ctypes.Structure):\n"
+            "    _fields_ = [('family', ctypes.c_ushort), ('port', ctypes.c_ushort), "
+            "('address', ctypes.c_uint32), ('zero', ctypes.c_char * 8)]\n"
+            "lib = ctypes.CDLL(None, use_errno=True)\n"
+            "fd = lib.socket(socket.AF_INET, socket.SOCK_STREAM, 0)\n"
+            "addr = SockAddrIn(socket.AF_INET, socket.htons(int(sys.argv[1])), "
+            "int.from_bytes(socket.inet_aton('127.0.0.1'), sys.byteorder), b'\\0' * 8)\n"
+            "rc = lib.connect(fd, ctypes.byref(addr), ctypes.sizeof(addr))\n"
+            "print('NATIVE_CONNECT_OK' if rc == 0 else f'NATIVE_CONNECT_BLOCKED:{ctypes.get_errno()}')\n"
+            "lib.close(fd)\n"
+            "sys.exit(0 if rc == 0 else 1)\n"
+        )
+        parent_code = (
+            "import subprocess, sys\n"
+            f"child = subprocess.run([sys.executable, '-S', '-c', {child_code!r}, {str(port)!r}], "
+            "capture_output=True, text=True, timeout=3)\n"
+            "print(child.stdout.strip())\n"
+            "sys.exit(child.returncode)\n"
+        )
+        return [sys.executable, "-I", "-c", parent_code]
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "libc socket probe is Linux-specific")
+    def test_fallback_reports_native_child_egress_is_not_blocked(self):
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(2)
+        self.addCleanup(listener.close)
+        result = self.runner.run_command(
+            self._native_child_connect_command(listener.getsockname()[1]),
+            cwd=Path(self.temp.name), timeout_seconds=5,
+        )
+        self.assertFalse(result["network_disabled"])
+        self.assertFalse(result["filesystem_isolated"])
+        self.assertIn("native and DNS egress are not blocked", result["network_scope"])
+        self.assertEqual(result["exit_code"], 0, result)
+        self.assertIn("NATIVE_CONNECT_OK", result["stdout"])
+        connection, _ = listener.accept()
+        connection.close()
+
+    @unittest.skipUnless(
+        sys.platform.startswith("linux") and _linux_netns_supported(),
+        "Requires a working Linux user/network namespace",
+    )
+    def test_supported_namespace_blocks_native_child_egress(self):
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(0.3)
+        self.addCleanup(listener.close)
+        runner = IsolatedSandboxRunner()
+        result = runner.run_command(
+            self._native_child_connect_command(listener.getsockname()[1]),
+            cwd=Path(self.temp.name), timeout_seconds=5,
+        )
+        self.assertTrue(result["network_disabled"], result)
+        self.assertIn("OS network namespace", result["network_scope"])
+        self.assertNotEqual(result["exit_code"], 0, result)
+        self.assertIn("NATIVE_CONNECT_BLOCKED", result["stdout"])
+        with self.assertRaises(socket.timeout):
+            listener.accept()
+
+    def test_runner_explicitly_reports_shared_host_filesystem(self):
+        workspace = Path(self.temp.name) / "workspace"
+        workspace.mkdir()
+        outside = Path(self.temp.name) / "outside-secret.txt"
+        outside.write_text("test-only host file", encoding="utf-8")
+        code = f"from pathlib import Path; print(Path({str(outside)!r}).read_text())"
+        result = self.runner.run_command(
+            [sys.executable, "-I", "-c", code], cwd=workspace, timeout_seconds=5,
+        )
+        self.assertFalse(result["filesystem_isolated"])
+        self.assertIn("current user", result["filesystem_scope"])
+        self.assertIn("test-only host file", result["stdout"])
 
     def test_supervisor_waits_for_delayed_command_and_preserves_exit_status(self):
         result = self.runner.run_command(
@@ -368,7 +447,29 @@ class IndependentVerificationTests(unittest.TestCase):
         self.assertFalse((self.root / "bundle.zip").exists())
         self.assertFalse(list(self.root.glob(".hinata-archive-*")))
 
-    def test_patch_apply_and_revert_compare_live_files_not_just_db_state(self):
+    def test_workspace_resolver_rejects_symlink_aliases_inside_approved_root(self):
+        root = self.root / "symlink-workspace"
+        root.mkdir()
+        target = root / "real.py"
+        target.write_text("print('safe')\n", encoding="utf-8")
+        nested = root / "nested"
+        nested.mkdir()
+        (nested / "file.py").write_text("print('nested')\n", encoding="utf-8")
+        try:
+            (root / "alias.py").symlink_to(target)
+            (root / "alias-dir").symlink_to(nested, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        workspace = self.assistant.workspaces.register_workspace(root, name="symlink-test")["workspace_id"]
+        with self.assertRaisesRegex(AutomationError, "Symbolic links inside workspaces are rejected"):
+            self.assistant.workspaces._resolve_in_workspace(root, "alias.py", must_exist=True)
+        with self.assertRaisesRegex(AutomationError, "Symbolic links inside workspaces are rejected"):
+            self.assistant.workspaces._resolve_in_workspace(root, "alias-dir/file.py", must_exist=True)
+        with self.assertRaisesRegex(AutomationError, "cannot traverse parent directories"):
+            self.assistant.workspaces._resolve_in_workspace(root, "nested/../real.py", must_exist=True)
+        self.assertEqual(workspace, self.assistant.workspaces.resolve_workspace(workspace)[0])
+
+    def test_patch_apply_and_revert_refuse_live_file_drift(self):
         (self.root / "code.py").write_text("old\n", encoding="utf-8")
         workspace = self.assistant.workspaces.register_workspace(self.root, name="test")["workspace_id"]
         proposed = self.assistant.workspaces.propose_patch(workspace=workspace, path="code.py", new_content="new\n", title="test patch")
@@ -376,13 +477,97 @@ class IndependentVerificationTests(unittest.TestCase):
         self.assistant.workspaces.apply_patch(pid)
         action = ActionRequest("workspace_apply_patch", {"patch_id": pid})
         self.assertEqual(self.reviewer.review((action,))[0].status, "verified")
+
+        # A later owner edit invalidates the apply evidence and must survive a revert attempt.
         (self.root / "code.py").write_text("modified later\n", encoding="utf-8")
         self.assertEqual(self.reviewer.review((action,))[0].status, "contradicted")
+        with self.assertRaisesRegex(AutomationError, "changed on disk"):
+            self.assistant.workspaces.revert_patch(pid)
+        self.assertEqual((self.root / "code.py").read_text(encoding="utf-8"), "modified later\n")
+        self.assertEqual(
+            self.assistant.database.fetch_one("SELECT state FROM coding_patches WHERE patch_id=?", (pid,))["state"],
+            "APPLIED",
+        )
+
+        # Revert is allowed after the file is restored to the exact patch post-image.
+        (self.root / "code.py").write_text("new\n", encoding="utf-8")
         self.assistant.workspaces.revert_patch(pid)
         revert = ActionRequest("workspace_revert_patch", {"patch_id": pid})
         self.assertEqual(self.reviewer.review((revert,))[0].status, "verified")
         (self.root / "code.py").write_text("wrong\n", encoding="utf-8")
         self.assertEqual(self.reviewer.review((revert,))[0].status, "contradicted")
+
+    @unittest.skipIf(os.name == "nt", "POSIX permission-bit preservation")
+    def test_patch_apply_and_revert_preserve_file_mode(self):
+        target = self.root / "mode.py"
+        target.write_text("value = 1\n", encoding="utf-8")
+        target.chmod(0o640)
+        workspace = self.assistant.workspaces.register_workspace(self.root, name="mode-test")["workspace_id"]
+        proposal = self.assistant.workspaces.propose_patch(
+            workspace=workspace, path="mode.py", new_content="value = 2\n", title="mode check"
+        )
+        self.assistant.workspaces.apply_patch(proposal["patch_id"])
+        self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+        target.chmod(0o600)
+        with self.assertRaisesRegex(AutomationError, "permissions changed"):
+            self.assistant.workspaces.revert_patch(proposal["patch_id"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "value = 2\n")
+        target.chmod(0o640)
+        self.assistant.workspaces.revert_patch(proposal["patch_id"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "value = 1\n")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+
+    def test_multifile_patch_preflights_every_target_before_writing(self):
+        (self.root / "first.py").write_text("first = 1\n", encoding="utf-8")
+        (self.root / "second.py").write_text("second = 1\n", encoding="utf-8")
+        workspace = self.assistant.workspaces.register_workspace(self.root, name="multi-conflict")["workspace_id"]
+        proposal = self.assistant.workspaces.propose_multifile_patch(
+            workspace=workspace,
+            changes=[
+                {"path": "first.py", "new_content": "first = 2\n"},
+                {"path": "second.py", "new_content": "second = 2\n"},
+            ],
+        )
+        (self.root / "second.py").write_text("second = owner_edit\n", encoding="utf-8")
+        with self.assertRaisesRegex(AutomationError, "second.py changed on disk"):
+            self.assistant.workspaces.apply_patch(proposal["patch_id"])
+        self.assertEqual((self.root / "first.py").read_text(encoding="utf-8"), "first = 1\n")
+        self.assertEqual((self.root / "second.py").read_text(encoding="utf-8"), "second = owner_edit\n")
+        state = self.assistant.database.fetch_one(
+            "SELECT state FROM coding_patches WHERE patch_id=?", (proposal["patch_id"],)
+        )["state"]
+        self.assertEqual(state, "PROPOSED")
+
+    def test_multifile_patch_rolls_back_when_a_later_replace_fails(self):
+        (self.root / "first.py").write_text("first = 1\n", encoding="utf-8")
+        (self.root / "second.py").write_text("second = 1\n", encoding="utf-8")
+        workspace = self.assistant.workspaces.register_workspace(self.root, name="multi-rollback")["workspace_id"]
+        proposal = self.assistant.workspaces.propose_multifile_patch(
+            workspace=workspace,
+            changes=[
+                {"path": "first.py", "new_content": "first = 2\n"},
+                {"path": "second.py", "new_content": "second = 2\n"},
+            ],
+        )
+        real_replace = os.replace
+        calls = 0
+
+        def fail_second_replace(source, destination):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("simulated second-file replace failure")
+            return real_replace(source, destination)
+
+        with patch("hinata.automation.workspace.os.replace", side_effect=fail_second_replace):
+            with self.assertRaisesRegex(AutomationError, "all replaced files were restored"):
+                self.assistant.workspaces.apply_patch(proposal["patch_id"])
+        self.assertEqual((self.root / "first.py").read_text(encoding="utf-8"), "first = 1\n")
+        self.assertEqual((self.root / "second.py").read_text(encoding="utf-8"), "second = 1\n")
+        state = self.assistant.database.fetch_one(
+            "SELECT state FROM coding_patches WHERE patch_id=?", (proposal["patch_id"],)
+        )["state"]
+        self.assertEqual(state, "PROPOSED")
 
 
 if __name__ == "__main__":

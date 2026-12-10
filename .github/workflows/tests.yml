@@ -92,6 +92,23 @@ jobs:
       - name: Sandbox, redaction, and audit-boundary regressions
         run: python -m unittest tests.test_weakness_regressions -v
 
+  optional-runtime-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install hash-locked common optional runtime profile
+        run: python -m pip install --require-hashes -r requirements-optional-linux-py311.lock
+      - name: Install HINATA without re-resolving optional dependencies
+        run: python -m pip install --no-deps -e .
+      - name: Check dependency graph
+        run: python -m pip check
+      - name: Exercise locked optional integrations
+        run: python -m unittest tests.test_dependency_lock tests.test_nextgen_enhancements tests.test_coding_rag_and_security tests.test_web_ui -v
+
   quality:
     runs-on: ubuntu-latest
     steps:
@@ -121,7 +138,7 @@ jobs:
           python-version: '3.11'
           cache: pip
       - name: Install desktop and light numerical test dependencies
-        run: python -m pip install -e ".[gui]" numpy
+        run: python -m pip install -c constraints-runtime-py311.txt -e ".[gui]" numpy
       - name: Build headless Qt shim
         run: python scripts/build_qt_shim.py --out qt-shim
       - name: Desktop tests under the offscreen platform
@@ -139,7 +156,7 @@ jobs:
           python-version: '3.11'
           cache: pip
       - name: Install desktop and light numerical test dependencies
-        run: python -m pip install -e ".[gui]" numpy
+        run: python -m pip install -c constraints-runtime-py311.txt -e ".[gui]" numpy
       - name: Test desktop construction without opening a visible window
         shell: bash
         run: |
@@ -164,7 +181,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install vetted encryption implementation
-        run: python -m pip install -e ".[secure-storage]"
+        run: python -m pip install -c constraints-runtime-py311.txt -e ".[secure-storage]"
       - name: Exercise networking, crypto migration, processes and verification
         shell: bash
         run: |
@@ -185,7 +202,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install browser testing dependencies
-        run: python -m pip install -e ".[web-automation]"
+        run: python -m pip install -c constraints-runtime-py311.txt -e ".[web-automation]"
       - name: Prepare Chromium (test never downloads at runtime)
         run: python -m playwright install --with-deps chromium
       - name: Real Chromium egress and form acceptance against local fixtures

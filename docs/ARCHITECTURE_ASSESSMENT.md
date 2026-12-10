@@ -109,9 +109,10 @@ third-party runtime dependencies on the core path:
    Typed `AgentManifest`/`AgentMessage` envelopes, strict model-backed `SubtaskReport`
    preflight, manifest/risk/delegation/concurrency/lock enforcement, durable
    specialist reports, independent reviewer consensus, atomic unified-diff/file
-   patch apply & rollback, and `IsolatedSandboxRunner` (Linux `unshare -rn` when
-   available + startup Python sitecustomize socket block, `python -I -B`, stripped env,
-   CPU/memory `RLIMIT`s).
+   patch apply & compensating rollback, and a resource-bounded `IsolatedSandboxRunner`.
+   On supported Linux hosts the full child process tree uses a user/network namespace;
+   fallback platforms only get the Python socket guard plus process/resource limits.
+   It does not isolate filesystem access and is not a boundary for untrusted code.
 6. **5-tier structured memory & hybrid structure-aware RAG**
    (`hinata/core/memory.py`, `hinata/knowledge/`): Working/episodic/semantic/
    procedural/archival memory with contradiction supersession, provenance, secret

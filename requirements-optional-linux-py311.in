@@ -1,0 +1,17 @@
+# CPython 3.11/Linux common optional runtime profile. The image, speaker,
+# Windows-audio, and native ANN extras are excluded because they require large
+# runtimes, are platform-specific, or compile native extensions. Exact direct
+# versions come from the constraints file; transitive dependencies are pinned.
+PySide6-Essentials>=6.7,<6.12
+numpy>=1.26,<3
+sounddevice>=0.4.7,<1
+faster-whisper>=1.1,<2
+vosk>=0.3.45,<0.4
+pyttsx3>=2.90,<3
+pypdf==7.1.0
+cryptography==48.0.1
+openwakeword>=0.6,<0.7
+onnxruntime>=1.17,<2
+sqlcipher3-binary>=0.5.2,<1
+playwright>=1.49,<2
+selenium>=4.15,<5

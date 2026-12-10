@@ -570,6 +570,7 @@ class HinataAssistant:
         speaker_match: bool | None = None,
         speaker_required: bool = False,
         task_id: str | None = None,
+        confirmed_plan: bool = False,
     ) -> AssistantResponse:
         return self.orchestrator.execute_plan(
             actions,
@@ -577,6 +578,7 @@ class HinataAssistant:
             speaker_match=speaker_match,
             speaker_required=speaker_required,
             task_id=task_id,
+            confirmed_plan=confirmed_plan,
         )
 
     def resume_task(self, task_id: str) -> AssistantResponse:

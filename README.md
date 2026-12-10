@@ -56,8 +56,9 @@ strictly scoped and all side effects still pass through the central permission
 manager; this is not an uncontrolled autonomous system. Some components require
 separately installed models or hardware. See the [feature details](#local-document-search-and-question-answering),
 [capability matrix and gap register](docs/JARVIS_GAP_REGISTER.md),
-[roadmap](docs/STAGE_STATUS.md), and the [100-finding weakness audit](docs/WEAKNESS_AUDIT.md)
-that records every defect reproduced against this tree, its evidence, and its status.
+[roadmap](docs/STAGE_STATUS.md), and the [adoption and current-evidence review](docs/ADOPTION_REVIEW.md).
+The linked 100-finding audit is a historical snapshot, not a claim that every listed
+finding was reproduced against this checkout.
 
 HINATA can request code in many languages, including C, Java, TypeScript, Kotlin,
 Ruby and Vue single-file components. For example: `write code in Vue: a counter`.
@@ -97,16 +98,20 @@ from its connection check instead of fetching it twice per inference.
 ## Autonomous project building
 
 For an approved `build project ... in ...` or `build a website ... in ...` request,
-HINATA can plan and generate a new project, run its Python unittest suite in the
-configured sandbox, and, if model-generated code fails tests, attempt **one**
-source-only repair and retest. It refuses test edits, new paths and changes to
-files that have drifted; a blocked sandbox or missing tests is not a pass. Review
-`repair` and `sandbox_verification` in the result. A passing generated test suite
+HINATA can plan and generate a new project, run its Python unittest suite in a
+resource-bounded verification runner, and, if model-generated code fails tests,
+attempt **one** source-only repair and retest. It refuses test edits, new paths
+and changes to files that have drifted; a blocked runner or missing tests is not
+a pass. Supported Linux hosts can add a user/network namespace, but the runner
+never isolates filesystem access and fallback modes do not block native egress.
+Do not execute untrusted projects without a separate OS sandbox. Review `repair`
+and `sandbox_verification` in the result. A passing generated test suite
 is not independent proof that the specification, security, accessibility, or
 website behavior is correct. Web projects without Python tests remain unverified;
 HINATA does not automatically deploy or modify an existing project. A suitable
-local coding model and working isolation are required, and offline scaffolds are
-still partial. This is bounded autonomy, not a guarantee of a fully autonomous
+local coding model is required for customization; offline scaffolds are still
+partial. Use an external OS sandbox for untrusted project code. This is bounded
+autonomy, not a guarantee of a fully autonomous
 engineer; approval and owner review remain important.
 
 ### Remote synthesis, release signing, and SSH staging
@@ -232,21 +237,23 @@ commands, local-model chat, thinking modes, memory, and the same approval and
 PIN gates (approvals resume the precise action the server proposed; the browser
 never supplies tool arguments). It is stdlib-only and loopback-first:
 
-- Binds to `127.0.0.1` by default. `--host` with any other address is an explicit
-  exposure and prints a warning.
-- Every API call requires the per-run session token embedded in the served page,
-  and no CORS headers are sent, so foreign websites can neither read nor forge
-  requests.
-- The `Host` header must be loopback or explicitly allowed via `--allow-host`
-  (repeatable; `'*'` disables the check). This blocks DNS-rebinding attacks
-  against the loopback server. Use it when a reverse proxy or sandbox preview
-  forwards a different hostname.
+- Binds to a numeric loopback address only. Non-loopback `--host` values are
+  refused because the served page contains a session token; HINATA does not
+  provide browser-user authentication. For remote access, keep HINATA on
+  loopback and put an authenticated reverse proxy in front of it.
+- Every API call requires the per-run session token embedded in the served page.
+  The token is a local session/CSRF guard, **not** authentication. No CORS
+  headers are sent.
+- The `Host` header must be loopback or explicitly allowed with a specific
+  `--allow-host` value. Wildcards are refused. Host checks reduce DNS-rebinding
+  risk but are not peer authentication; only allow trusted proxy hostnames and
+  ensure the proxy authenticates users before forwarding requests.
 - If the port is already in use, pick another with `--port`.
 
 ## Security and project status
 
 - Normal use is **local-first, not an operating-system network boundary**. The
-  process guard and coding sandbox are defense-in-depth; the optional [offline
+  process guard and coding verification runner are defense-in-depth; the optional [offline
   isolation guide](docs/OFFLINE_ISOLATION.md) describes stronger restrictions and
   their limitations.
 - Actions are allowlisted and sensitive actions require approval; arbitrary
@@ -566,6 +573,15 @@ Exports omit settings and PIN hashes. Deletion requires the standard confirmatio
 
 ## Optional components
 
+For reproducible installs, `constraints-runtime-py311.txt` pins direct runtime
+versions for the declared runtime extras; the `[dev]` extra is pinned separately
+in `constraints-dev.txt`. The hashed
+`requirements-optional-linux-py311.lock` pins transitive dependencies for a
+common CPython 3.11/Linux profile (GUI, speech, documents, secure storage, wake,
+encrypted DB, TTS, and web automation). It intentionally excludes the heavyweight
+image/speaker extras, Windows-only audio, and native ANN build; see
+[CONTRIBUTING.md](CONTRIBUTING.md) for install and lock-refresh details.
+
 ### Vosk instead of faster-whisper
 
 ```bat
@@ -606,7 +622,7 @@ Wake-word support is experimental and disabled to avoid continuous resource use.
 .\hinata.cmd doctor
 ```
 
-Tests cover schema and model-plan rejection, bounded plan approval/execution and stop handling, path traversal, bounded file operations, PIN hashing, memory search/export/deletion, approval flows, uncertain voice rejection, CLI recovery, optional speaker-profile logic, and desktop construction when PySide6 is installed. CI runs the portable suite on Ubuntu and Windows and builds the desktop offscreen on Windows.
+Tests cover schema and model-plan rejection, bounded plan approval/execution and stop handling, path traversal, bounded file operations, PIN hashing, memory search/export/deletion, approval flows, uncertain voice rejection, CLI recovery, optional speaker-profile logic, and desktop construction when PySide6 is installed. CI runs the portable suite on Ubuntu and Windows, verifies a hash-locked Linux optional-runtime profile, and builds the desktop offscreen.
 
 Microphone quality, real speaker scores, SAPI/Piper audio, Windows focus/typing behavior, and Ollama model downloads still need validation on your physical Windows laptop. The portable test suite does not pretend to verify physical devices.
 
@@ -650,10 +666,13 @@ is not a substitute for target-hardware validation:
 - Use `inspect code Documents/script.py` for read-only AST inspection.
 - Use `register workspace Documents/myrepo` to register a local coding workspace,
   index Python AST symbols (`hinata workspaces --symbols`), propose single-file or
-  multi-file diffs, apply/revert patches atomically, and run unit tests inside a
-  bounded, network-disabled subprocess sandbox (`hinata workspaces`, `hinata workspaces --patches`,
-  backed by Linux `unshare -rn` + `RLIMIT`s, Windows `CreateJobObjectW` memory/process-tree
-  limits, and a Python `sitecustomize` socket guard).
+  multi-file diffs, and apply/revert with full preflight, per-file atomic replacement,
+  and compensating rollback. Verification commands run with bounded resources; a
+  supported Linux host also places the full child process tree in a user/network
+  namespace. Other platforms use resource/process controls and a Python socket
+  guard only. The runner does **not** isolate the filesystem and fallback modes do
+  **not** block native egress; do not use it to execute untrusted repositories.
+  Inspect actual controls with `hinata workspaces --probe-sandbox`.
 - Promote verified `COMPLETED` tasks into reusable parameterized offline workflow
   templates with `hinata playbooks --promote TASK_ID --name my-flow` and instantiate
   fresh approval-gated plans via `hinata playbooks --instantiate my-flow --param key=val`.
@@ -757,13 +776,16 @@ models to one, but an independently managed Ollama may use different limits.
 
 `generate image <idea> to <path.png>` and
 `build project <specification> in <empty-directory>` require owner approval,
-write only to configured allowed roots, and run project checks in the offline
-sandbox. The builder persists file, test, and diagnostic evidence and returns
-truthful lifecycle states: a missing suite is `PARTIAL`, a failing check is
+write only to configured allowed roots, and run project checks in the
+resource-bounded verification runner. Supported Linux may add a user/network
+namespace; filesystem access is shared and fallback modes do not block native
+egress. Use a separate OS sandbox for untrusted project code. The builder
+persists file, test, and diagnostic evidence and returns truthful lifecycle states:
+a missing suite is `PARTIAL`, a failing check is
 `FAILED`, and a deterministic fallback project is an explicitly labeled
 scaffold, **not** a completed custom project.
 
 **Autonomy boundary:** HINATA can plan, generate, execute approved local tools, and
-run sandboxed project checks, but it does not take unlimited control of the PC or
+run bounded project checks, but it does not take unlimited control of the PC or
 guarantee that every task is finished correctly. Confirmation, PIN, and human
 review remain in place even when voice replies are enabled.

@@ -50,8 +50,9 @@ The normal assistant runtime endpoint is the configured Ollama URL, restricted t
 
 In addition, `OfflineGuard` (`hinata.security.offline_guard`) enforces runtime egress policy in Python:
 - When `security.strict_offline = true` (or `online_mode_enabled = false`), non-loopback `socket.socket.connect` / `connect_ex` calls inside the HINATA process fail closed with `OfflinePolicyError`, and child subprocesses receive proxy-stripped offline environment flags (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `PIP_NO_INDEX=1`).
-- Coding workspace tests executed through `IsolatedSandboxRunner` run inside `unshare -rn` on supported Linux kernels and inject a startup `sitecustomize.py` socket guard blocking all outbound network connections inside the Python test runner.
-- Note that external native binaries (such as a separate host `ollama` daemon or launched desktop apps) are outside Python's in-process socket hook unless launched inside the OS namespace / Windows Sandbox wrapper.
+- Coding verification commands run in a resource-bounded child process. On Linux where a real probe confirms unprivileged user/network namespaces, HINATA invokes `unshare --user --map-root-user --net --fork`; native descendants inherit that network namespace. If unavailable, a Python `sitecustomize` wrapper intercepts Python `socket.connect`/`connect_ex` only. The fallback does not block DNS or native egress. The reported backend and network scope distinguish these cases.
+- The coding runner does **not** isolate filesystem reads or writes: project code runs as the current user and can access any host files that user can access. It is not a security boundary for untrusted repositories on any platform. Windows Job Objects enforce selected process/memory controls, not filesystem or network isolation; use a separately configured Windows Sandbox/VM for untrusted code.
+- HINATA's browser UI binds only to a numeric loopback address and refuses non-loopback binds because its root page embeds a per-run API token. That token is a local session guard, not browser-user authentication. Specific `--allow-host` values only relax the DNS-rebinding Host check and wildcard entries are refused; they do not authenticate peers. Remote access requires an authenticated reverse proxy in front of the loopback UI. The HTTP server caps concurrent workers and applies a socket I/O timeout.
 
 Internet is used by explicit setup/download operations (`pip`, `winget`, `ollama pull`, initial faster-whisper model preparation, and optional SD-Turbo weights) and by any separate manual model download. Windows setup asks `[y/N]` separately before Ollama/fleet/chat-model, SD-Turbo, and speech-model downloads; EOF/non-interactive input does not grant consent. Normal faster-whisper transcription requires cached model files and does not initiate a download; use `hinata setup-speech` explicitly to prepare the model. Once models are cached, normal assistant operations are offline. Disabling Ollama does not disable local deterministic tools.
 
@@ -88,7 +89,12 @@ Ollama service and stores vectors locally, unencrypted. Question answering sends
 retrieved passages to that service as untrusted data, and treats the answer as
 text only; citations and factual support must be checked by the user. Neither
 prompt instructions nor citation-label validation prevent all prompt injection or
-hallucinations. The coding verification runner has a best-effort Linux namespace/socket guard and bounded process group; ordinary model/Ollama processes and launched desktop applications are not placed inside that sandbox by HINATA. HINATA does not enforce an operating-system firewall for its entire process tree.
+hallucinations. Coding verification on supported Linux hosts is placed in a network
+namespace with bounded process controls; degraded platforms rely on Python socket
+hooks and must not be described as OS-offline. The runner still shares the user's
+filesystem. Ordinary model/Ollama processes and launched desktop applications are
+not placed inside the verification namespace. HINATA does not enforce an
+operating-system firewall for its entire assistant process tree.
 
 ## Plan checkpoints
 

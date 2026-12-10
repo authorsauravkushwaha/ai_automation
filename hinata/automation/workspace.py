@@ -5,24 +5,25 @@ Security rules:
 - Never runs arbitrary shell strings or unrestricted Python snippets.
 - Patch proposals store unified diffs + exact file pre-images so rollback is
   atomic and reliable until the user accepts the patch.
-- Isolated command execution runs in a child process with network disabled by
-  default (Linux user+net namespace via ``unshare`` when available, plus stripped
-  proxy/network environment variables, ``PYTHONNOUSERSITE=1``, POSIX ``resource``
-  CPU/RAM/FD/nproc caps, process-group termination on timeout/cancel, and bounded
-  stdout/stderr capture).
+- Verification commands run in a resource-bounded child process. Supported Linux
+  hosts add a user/network namespace; other hosts only receive a Python socket
+  guard, not an OS firewall. The runner does not isolate filesystem access: code
+  runs as the current user and can read any files that user can access.
+- Never describe the fallback as a security boundary for untrusted code. Use only
+  with trusted workspaces unless an external OS sandbox is active.
 """
 
 from __future__ import annotations
 
 import ctypes
 import difflib
-import errno
 import hashlib
 import json
 import math
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -275,13 +276,14 @@ class IsolatedSandboxRunner:
 
     @property
     def isolation_backend(self) -> str:
+        """Return active process/resource controls, not a claim of full sandboxing."""
         if self._linux_netns:
-            return "linux_user_net_namespace+rlimit+socket_guard"
+            return "linux_user_net_namespace+resource_limits+process_group"
         if sys.platform.startswith("linux"):
-            return "posix_rlimit_process_group+socket_guard"
+            return "posix_resource_limits+process_group"
         if os.name == "nt":
-            return "windows_job_object+socket_guard"
-        return "subprocess_process_group+socket_guard"
+            return "windows_job_object_resource_limits"
+        return "subprocess_process_group"
 
     def run_command(
         self,
@@ -321,6 +323,11 @@ class IsolatedSandboxRunner:
                     else:
                         normalized.append(arg)
                 exec_argv = normalized
+            python_socket_guard = (
+                Path(exec_argv[0]).name.lower().startswith("python")
+                and "-S" not in exec_argv[1:]
+                and "-I" not in exec_argv[1:]
+            )
 
             clean_env = {
                 "PATH": os.environ.get("PATH", ""),
@@ -344,11 +351,18 @@ class IsolatedSandboxRunner:
             gate = Path(guard_dir.name) / "resources-ready"
             bootstrap = Path(__file__).resolve().parents[1] / "security" / "process_bootstrap.py"
             exec_argv = [sys.executable, "-I", "-S", str(bootstrap), str(mem_bytes), str(cpu_secs), str(gate), *exec_argv]
-            isolation_used = self.isolation_backend
+            network_namespace_used = False
             if self._linux_netns:
                 unshare = shutil.which("unshare")
-                if unshare:
-                    exec_argv = [unshare, "--user", "--map-root-user", "--net", "--fork", *exec_argv]
+                if not unshare:
+                    raise AutomationError("Previously detected Linux network namespace support disappeared; refusing degraded execution")
+                exec_argv = [unshare, "--user", "--map-root-user", "--net", "--fork", *exec_argv]
+                network_namespace_used = True
+            isolation_used = (
+                "linux_user_network_namespace+resource_limits+process_group"
+                if network_namespace_used
+                else self.isolation_backend
+            )
             # No preexec_fn in this threaded application. The trusted bootstrap
             # enforces POSIX limits before exec. Linux prlimit additionally caps
             # startup; bootstrap errors prevent executing the requested command.
@@ -488,8 +502,19 @@ class IsolatedSandboxRunner:
                 "truncated": len(stdout or "") > MAX_OUTPUT_CHARS or len(stderr or "") > MAX_OUTPUT_CHARS,
                 "duration_ms": duration_ms,
                 "isolation_backend": isolation_used,
-                "network_disabled": True,
-                "network_scope": "OS namespace" if self._linux_netns else "Python guard; native egress not guaranteed",
+                "network_disabled": network_namespace_used,
+                "python_socket_guard": python_socket_guard,
+                "network_scope": (
+                    "OS network namespace inherited by the process tree"
+                    if network_namespace_used
+                    else (
+                        "Python socket.connect/connect_ex guard only; native and DNS egress are not blocked"
+                        if python_socket_guard
+                        else "No OS network boundary; native egress is available"
+                    )
+                ),
+                "filesystem_isolated": False,
+                "filesystem_scope": "runs as the current user; readable host files are accessible",
                 "memory_limit_mb": max_memory_mb,
                 "memory_limit_scope": "job aggregate" if os.name == "nt" else "per-process address space",
                 "output_quota_bytes": max(1024, min(max_output_bytes, 4_000_000)),
@@ -498,20 +523,31 @@ class IsolatedSandboxRunner:
             guard_dir.cleanup()
 
     def verify_network_blocked(self, cwd: Path) -> dict[str, Any]:
-        """Probe inside the sandbox runner that external IPv4 sockets cannot connect."""
+        """Report Python socket-guard presence separately from OS network isolation."""
         probe_code = (
-            "import errno, socket, sys; s = socket.socket(socket.AF_INET, socket.SOCK_STREAM); "
-            "s.settimeout(1.5); rc = s.connect_ex(('198.51.100.1', 443)); s.close(); "
-            "print(rc); sys.exit(0 if rc != 0 else 1)"
+            "import errno, json, socket, sys; "
+            "fn = socket.socket.connect; installed = getattr(fn, '__name__', '') == '_blocked_connect' "
+            "and getattr(fn, '__module__', '') == 'sitecustomize'; "
+            "s = socket.socket(socket.AF_INET, socket.SOCK_STREAM); "
+            "rc = s.connect_ex(('198.51.100.1', 443)); s.close(); "
+            "print(json.dumps({'guard_installed': installed, 'connect_errno': rc})); "
+            "sys.exit(0 if installed and rc == errno.ENETUNREACH else 1)"
         )
         res = self.run_command([sys.executable, "-I", "-c", probe_code], cwd=cwd, timeout_seconds=5.0)
-        errno_val = int(res["stdout"].strip()) if res["stdout"].strip().isdigit() else -1
-        hard_unroutable = errno_val in {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EACCES, errno.EPERM}
+        try:
+            probe = json.loads(res["stdout"].strip())
+        except (json.JSONDecodeError, TypeError):
+            probe = {}
         return {
-            "blocked": res["exit_code"] == 0,
-            "hard_os_unroutable": hard_unroutable,
-            "connect_errno": errno_val,
+            "python_socket_guard_installed": bool(probe.get("guard_installed")),
+            "python_socket_probe_blocked": res["exit_code"] == 0,
+            "os_network_isolated": bool(res.get("network_disabled")),
+            "native_egress_blocked_by_os": bool(res.get("network_disabled")),
+            "connect_errno": probe.get("connect_errno"),
             "isolation_backend": res["isolation_backend"],
+            "network_scope": res["network_scope"],
+            "filesystem_isolated": False,
+            "filesystem_scope": res["filesystem_scope"],
         }
 
 
@@ -599,7 +635,19 @@ class WorkspaceManager:
         cleaned = rel_path.strip().lstrip("/\\")
         if not cleaned or "\x00" in cleaned:
             raise AutomationError("A relative file path inside the workspace is required")
-        candidate = (ws_root / cleaned).resolve(strict=False)
+        relative = Path(cleaned)
+        if relative.is_absolute() or relative.drive or ".." in relative.parts:
+            raise AutomationError("Workspace paths must be relative and cannot traverse parent directories")
+
+        candidate = ws_root
+        for part in relative.parts:
+            if part in {"", "."}:
+                continue
+            candidate = candidate / part
+            junction_check = getattr(candidate, "is_junction", None)
+            if candidate.is_symlink() or (callable(junction_check) and junction_check()):
+                raise AutomationError(f"Symbolic links inside workspaces are rejected: {part}")
+        candidate = candidate.resolve(strict=False)
         try:
             rel_norm = candidate.relative_to(ws_root).as_posix()
         except ValueError as exc:
@@ -610,9 +658,135 @@ class WorkspaceManager:
                 raise AutomationError(f"Access to sensitive file '{rel_norm}' is blocked by workspace policy")
         if must_exist and not candidate.exists():
             raise AutomationError(f"Workspace path does not exist: {rel_norm}")
-        if candidate.is_symlink():
-            raise AutomationError(f"Symbolic links inside workspaces are rejected: {rel_norm}")
         return candidate
+
+    @staticmethod
+    def _patch_text_digest(content: str) -> str:
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _stored_patch_mode(value: Any, *, default: int | None = None) -> int | None:
+        if value is None:
+            return default
+        if type(value) is not int or not 0 <= value <= 0o7777:
+            raise AutomationError("Patch manifest contains an invalid file mode")
+        return stat.S_IMODE(value)
+
+    @staticmethod
+    def _patch_target_text(
+        target: Path,
+        rel: str,
+        *,
+        expected_exists: bool,
+        expected_sha256: str,
+        expected_mode: int | None = None,
+    ) -> str | None:
+        """Read and validate one live patch target without changing it."""
+        exists = target.exists()
+        if not expected_exists:
+            if exists:
+                raise AutomationError(f"Conflict: {rel} now exists on disk")
+            return None
+        if not exists or not target.is_file():
+            raise AutomationError(f"Conflict: {rel} is missing or is no longer a regular file")
+        try:
+            if target.stat().st_size > MAX_PATCH_BYTES:
+                raise AutomationError(f"Conflict: {rel} exceeds the patch size limit")
+            content = target.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise AutomationError(f"Could not read patch target {rel}: {exc}") from exc
+        if WorkspaceManager._patch_text_digest(content) != expected_sha256:
+            raise AutomationError(f"Conflict: {rel} changed on disk since the patch checkpoint")
+        if expected_mode is not None and stat.S_IMODE(target.stat().st_mode) != expected_mode:
+            raise AutomationError(f"Conflict: {rel} permissions changed on disk since the patch checkpoint")
+        return content
+
+    @staticmethod
+    def _stage_patch_text(
+        target: Path, content: str, patch_id: str, operation: str, *, mode: int | None = None
+    ) -> Path:
+        """Write a same-directory temporary so each individual replacement is atomic."""
+        target.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, raw_path = tempfile.mkstemp(
+            prefix=f".{target.name}.{operation}-{patch_id}-", dir=str(target.parent)
+        )
+        staged = Path(raw_path)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            # mkstemp uses 0600. Preserve an existing target's mode, or use the
+            # normal non-executable text-file mode for a new source file.
+            os.chmod(staged, mode if mode is not None else 0o644)
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+        return staged
+
+    @staticmethod
+    def _cleanup_staged_patch_text(items: list[dict[str, Any]]) -> None:
+        for item in items:
+            staged = item.get("staged")
+            if isinstance(staged, Path):
+                staged.unlink(missing_ok=True)
+
+    def _rollback_patch_apply(self, applied: list[dict[str, Any]], patch_id: str) -> list[str]:
+        """Restore apply pre-images only while the just-written content is still ours."""
+        errors: list[str] = []
+        for item in reversed(applied):
+            target, entry, backup = item["target"], item["entry"], item["backup"]
+            rel = str(entry["path"])
+            try:
+                self._patch_target_text(
+                    target, rel, expected_exists=True, expected_sha256=str(entry["new_sha256"]),
+                    expected_mode=item.get("post_mode"),
+                )
+                if backup["existed"]:
+                    staged = self._stage_patch_text(
+                        target, str(backup["content"]), patch_id, "rollback",
+                        mode=item.get("backup_mode"),
+                    )
+                    staged.replace(target)
+                    if self._patch_target_text(
+                        target, rel, expected_exists=True, expected_sha256=str(backup["sha256"]),
+                        expected_mode=item.get("backup_mode"),
+                    ) is None:
+                        raise AutomationError(f"Rollback verification failed for {rel}")
+                else:
+                    target.unlink()
+                    if target.exists():
+                        raise AutomationError(f"Rollback did not remove new file {rel}")
+            except Exception as exc:
+                errors.append(f"{rel}: {exc}")
+        return errors
+
+    def _rollback_patch_revert(self, reverted: list[dict[str, Any]], patch_id: str) -> list[str]:
+        """Reapply patch contents if a multi-file revert fails partway through."""
+        errors: list[str] = []
+        for item in reversed(reverted):
+            target, entry, backup = item["target"], item["entry"], item["backup"]
+            rel = str(entry["path"])
+            try:
+                if backup["existed"]:
+                    self._patch_target_text(
+                        target, rel, expected_exists=True, expected_sha256=str(backup["sha256"]),
+                        expected_mode=item.get("backup_mode"),
+                    )
+                elif target.exists():
+                    raise AutomationError(f"Conflict: new file {rel} reappeared during rollback")
+                staged = self._stage_patch_text(
+                    target, str(entry["new_content"]), patch_id, "restore",
+                    mode=item.get("post_mode"),
+                )
+                staged.replace(target)
+                self._patch_target_text(
+                    target, rel, expected_exists=True, expected_sha256=str(entry["new_sha256"]),
+                    expected_mode=item.get("post_mode"),
+                )
+            except Exception as exc:
+                errors.append(f"{rel}: {exc}")
+        return errors
 
     @staticmethod
     def _detect_test_profile(ws_root: Path) -> str:
@@ -740,8 +914,13 @@ class WorkspaceManager:
         if len(encoded_new) > MAX_PATCH_BYTES:
             raise AutomationError("Proposed file exceeds maximum patch byte budget")
         existed = target.exists()
+        if existed and not target.is_file():
+            raise AutomationError("Patch target must be a regular file")
+        target_mode = stat.S_IMODE(target.stat().st_mode) if existed else 0o644
+        if existed and target.stat().st_size > MAX_PATCH_BYTES:
+            raise AutomationError("Original file exceeds the patch pre-image byte limit")
         old_content = target.read_text(encoding="utf-8") if existed else ""
-        old_sha = hashlib.sha256(old_content.encode("utf-8")).hexdigest() if existed else ""
+        old_sha = self._patch_text_digest(old_content) if existed else ""
         rel = target.relative_to(ws_root).as_posix()
         diff_lines = list(
             difflib.unified_diff(
@@ -754,6 +933,8 @@ class WorkspaceManager:
         diff_text = "".join(diff_lines)
         if not diff_text.strip():
             raise AutomationError("Proposed patch makes no changes to the target file")
+        if len(diff_text.encode("utf-8")) > MAX_PATCH_BYTES:
+            raise AutomationError("Proposed diff exceeds maximum patch byte budget")
 
         patch_id = uuid.uuid4().hex[:12]
         files_spec = [
@@ -762,10 +943,14 @@ class WorkspaceManager:
                 "existed": existed,
                 "old_sha256": old_sha,
                 "new_content": new_content,
-                "new_sha256": hashlib.sha256(encoded_new).hexdigest(),
+                "new_sha256": self._patch_text_digest(new_content),
+                "mode": target_mode,
             }
         ]
-        backup_spec = {rel: {"existed": existed, "content": old_content, "sha256": old_sha}}
+        backup_spec = {
+            rel: {"existed": existed, "content": old_content, "sha256": old_sha,
+                 "mode": target_mode if existed else None}
+        }
         self.database.execute(
             """INSERT INTO coding_patches(patch_id, workspace_id, task_id, title, diff_text, files_json, backup_json, state)
                VALUES(?, ?, ?, ?, ?, ?, ?, 'PROPOSED')""",
@@ -774,22 +959,25 @@ class WorkspaceManager:
                 ws_id,
                 task_id,
                 title[:200],
-                diff_text[:MAX_PATCH_BYTES],
+                diff_text,
                 json.dumps(files_spec, ensure_ascii=False),
                 json.dumps(backup_spec, ensure_ascii=False),
             ),
         )
+        preview_limit = 8000
         return {
             "patch_id": patch_id,
             "workspace_id": ws_id,
             "path": rel,
             "state": "PROPOSED",
-            "diff": diff_text[:8000],
+            "diff": diff_text[:preview_limit],
+            "diff_truncated": len(diff_text) > preview_limit,
+            "diff_total_chars": len(diff_text),
             "lines_changed": sum(1 for ln in diff_lines if ln.startswith(("+", "-")) and not ln.startswith(("+++", "---"))),
         }
 
     def apply_patch(self, patch_id: str) -> dict[str, Any]:
-        """Apply an approved patch atomically after checking pre-image SHA-256."""
+        """Apply a file set only after complete preflight; roll back partial replacement failures."""
         row = self.database.fetch_one("SELECT * FROM coding_patches WHERE patch_id = ?", (patch_id,))
         if row is None:
             raise AutomationError(f"Patch '{patch_id}' does not exist")
@@ -797,63 +985,241 @@ class WorkspaceManager:
             raise AutomationError(f"Patch '{patch_id}' is in state '{row['state']}' and cannot be applied")
         _, ws_root = self.resolve_workspace(str(row["workspace_id"]))
         files_spec = json.loads(str(row["files_json"]))
-        applied_files: list[str] = []
-        for entry in files_spec:
-            rel = str(entry["path"])
-            target = self._resolve_in_workspace(ws_root, rel, must_exist=False)
-            if entry["existed"]:
-                if not target.exists():
-                    raise AutomationError(f"Conflict: {rel} was deleted since patch proposal")
-                actual_sha = hashlib.sha256(target.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
-                if actual_sha != entry["old_sha256"]:
-                    raise AutomationError(f"Conflict: {rel} changed on disk since patch proposal")
-            elif target.exists():
-                raise AutomationError(f"Conflict: {rel} now exists on disk")
+        backups = json.loads(str(row["backup_json"]))
+        if not isinstance(files_spec, list) or not files_spec:
+            raise AutomationError("Patch manifest is empty or invalid")
 
-            target.parent.mkdir(parents=True, exist_ok=True)
-            tmp = target.with_name(f".{target.name}.patch-{patch_id}")
-            tmp.write_text(str(entry["new_content"]), encoding="utf-8")
-            tmp.replace(target)
+        prepared: list[dict[str, Any]] = []
+        for entry in files_spec:
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                raise AutomationError("Patch manifest contains an invalid file entry")
+            rel = str(entry["path"])
+            backup = backups.get(rel) if isinstance(backups, dict) else None
+            if not isinstance(backup, dict) or not isinstance(backup.get("content"), str):
+                raise AutomationError(f"Patch pre-image is unavailable for {rel}; refusing to apply")
+            existed = bool(entry.get("existed"))
+            if bool(backup.get("existed")) != existed:
+                raise AutomationError(f"Patch pre-image metadata is inconsistent for {rel}")
+            if existed and (
+                self._patch_text_digest(str(backup["content"])) != str(entry.get("old_sha256", ""))
+                or str(backup.get("sha256", "")) != str(entry.get("old_sha256", ""))
+            ):
+                raise AutomationError(f"Patch pre-image digest is inconsistent for {rel}")
+            new_content = entry.get("new_content")
+            if not isinstance(new_content, str) or len(new_content.encode("utf-8")) > MAX_PATCH_BYTES:
+                raise AutomationError(f"Patch content is invalid or too large for {rel}")
+            if self._patch_text_digest(new_content) != str(entry.get("new_sha256", "")):
+                raise AutomationError(f"Patch content digest is inconsistent for {rel}")
+            target = self._resolve_in_workspace(ws_root, rel, must_exist=False)
+            live_mode = stat.S_IMODE(target.stat().st_mode) if existed and target.exists() else 0o644
+            post_mode = self._stored_patch_mode(entry.get("mode"), default=live_mode)
+            backup_mode = self._stored_patch_mode(
+                backup.get("mode"), default=post_mode if existed else None
+            )
+            if existed and backup_mode != post_mode:
+                raise AutomationError(f"Patch file-mode metadata is inconsistent for {rel}")
+            self._patch_target_text(
+                target,
+                rel,
+                expected_exists=existed,
+                expected_sha256=str(entry.get("old_sha256", "")),
+                expected_mode=post_mode if existed else None,
+            )
+            prepared.append({
+                "target": target,
+                "entry": entry,
+                "backup": backup,
+                "staged": None,
+                "post_mode": post_mode,
+                "backup_mode": backup_mode,
+            })
+
+        applied: list[dict[str, Any]] = []
+        try:
+            # Stage every replacement before changing any destination.
+            for item in prepared:
+                item["staged"] = self._stage_patch_text(
+                    item["target"], str(item["entry"]["new_content"]), patch_id, "apply",
+                    mode=item["post_mode"],
+                )
+            # Catch edits made while staging before the first replace.
+            for item in prepared:
+                entry = item["entry"]
+                rel = str(entry["path"])
+                self._patch_target_text(
+                    item["target"], rel, expected_exists=bool(entry["existed"]),
+                    expected_sha256=str(entry["old_sha256"]),
+                    expected_mode=item["post_mode"] if bool(entry["existed"]) else None,
+                )
+            for item in prepared:
+                entry = item["entry"]
+                rel = str(entry["path"])
+                # Recheck immediately before each file's atomic replacement.
+                self._patch_target_text(
+                    item["target"], rel, expected_exists=bool(entry["existed"]),
+                    expected_sha256=str(entry["old_sha256"]),
+                    expected_mode=item["post_mode"] if bool(entry["existed"]) else None,
+                )
+                os.replace(item["staged"], item["target"])
+                item["staged"] = None
+                applied.append(item)
+                self._patch_target_text(
+                    item["target"], rel, expected_exists=True,
+                    expected_sha256=str(entry["new_sha256"]),
+                    expected_mode=item["post_mode"],
+                )
+            self.database.execute(
+                "UPDATE coding_patches SET state = 'APPLIED', updated_at = datetime('now') WHERE patch_id = ?",
+                (patch_id,),
+            )
+        except BaseException as exc:
+            rollback_errors = self._rollback_patch_apply(applied, patch_id)
+            if rollback_errors:
+                try:
+                    self.database.execute(
+                        "UPDATE coding_patches SET state = 'UNKNOWN_OUTCOME', updated_at = datetime('now') WHERE patch_id = ?",
+                        (patch_id,),
+                    )
+                except Exception:
+                    pass
+                details = "; ".join(rollback_errors[:5])
+                raise AutomationError(
+                    f"Patch apply failed and rollback was incomplete; inspect workspace files ({details})"
+                ) from exc
+            if isinstance(exc, AutomationError):
+                raise
+            raise AutomationError(f"Patch apply failed; all replaced files were restored: {exc}") from exc
+        finally:
+            self._cleanup_staged_patch_text(prepared)
+
+        applied_files = [str(item["entry"]["path"]) for item in prepared]
+        for item in prepared:
+            target = item["target"]
             if target.suffix.lower() == ".py":
                 pycache = target.parent / "__pycache__"
                 if pycache.is_dir():
                     for pyc in pycache.glob(f"{target.stem}.*.pyc"):
                         pyc.unlink(missing_ok=True)
-            post_sha = hashlib.sha256(target.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
-            if post_sha != entry["new_sha256"]:
-                raise AutomationError(f"Postcondition failed: written SHA-256 mismatch for {rel}")
-            applied_files.append(rel)
-
-        self.database.execute(
-            "UPDATE coding_patches SET state = 'APPLIED', updated_at = datetime('now') WHERE patch_id = ?",
-            (patch_id,),
-        )
         return {"patch_id": patch_id, "state": "APPLIED", "applied_files": applied_files}
 
     def revert_patch(self, patch_id: str) -> dict[str, Any]:
-        """Roll back an APPLIED patch using its stored pre-image backup."""
+        """Revert only when every live file still matches this patch's post-image."""
         row = self.database.fetch_one("SELECT * FROM coding_patches WHERE patch_id = ?", (patch_id,))
         if row is None:
             raise AutomationError(f"Patch '{patch_id}' does not exist")
         if row["state"] != "APPLIED":
             raise AutomationError(f"Patch '{patch_id}' is in state '{row['state']}'; only APPLIED patches can be reverted")
         _, ws_root = self.resolve_workspace(str(row["workspace_id"]))
-        backup = json.loads(str(row["backup_json"]))
-        reverted: list[str] = []
-        for rel, pre in backup.items():
+        files_spec = json.loads(str(row["files_json"]))
+        backups = json.loads(str(row["backup_json"]))
+        if not isinstance(files_spec, list) or not files_spec:
+            raise AutomationError("Patch manifest is empty or invalid")
+
+        prepared: list[dict[str, Any]] = []
+        for entry in files_spec:
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                raise AutomationError("Patch manifest contains an invalid file entry")
+            rel = str(entry["path"])
+            backup = backups.get(rel) if isinstance(backups, dict) else None
+            if not isinstance(backup, dict) or not isinstance(backup.get("content"), str):
+                raise AutomationError(f"Patch pre-image is unavailable for {rel}; refusing to revert")
+            existed = bool(backup.get("existed"))
+            if existed and self._patch_text_digest(str(backup["content"])) != str(backup.get("sha256", "")):
+                raise AutomationError(f"Patch pre-image digest is inconsistent for {rel}")
             target = self._resolve_in_workspace(ws_root, rel, must_exist=False)
-            if pre["existed"]:
-                tmp = target.with_name(f".{target.name}.revert-{patch_id}")
-                tmp.write_text(str(pre["content"]), encoding="utf-8")
-                tmp.replace(target)
-            else:
-                target.unlink(missing_ok=True)
-            reverted.append(rel)
-        self.database.execute(
-            "UPDATE coding_patches SET state = 'REVERTED', updated_at = datetime('now') WHERE patch_id = ?",
-            (patch_id,),
-        )
-        return {"patch_id": patch_id, "state": "REVERTED", "reverted_files": reverted}
+            post_mode = self._stored_patch_mode(entry.get("mode"))
+            backup_mode = self._stored_patch_mode(
+                backup.get("mode"), default=post_mode if existed else None
+            )
+            if post_mode is None and backup_mode is not None:
+                post_mode = backup_mode
+            live_mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else None
+            if post_mode is None:
+                post_mode = live_mode
+            if existed and backup_mode is None:
+                backup_mode = post_mode
+            if existed and post_mode is not None and backup_mode != post_mode:
+                raise AutomationError(f"Patch file-mode metadata is inconsistent for {rel}")
+            self._patch_target_text(
+                target,
+                rel,
+                expected_exists=True,
+                expected_sha256=str(entry.get("new_sha256", "")),
+                expected_mode=post_mode,
+            )
+            prepared.append({
+                "target": target,
+                "entry": entry,
+                "backup": backup,
+                "staged": None,
+                "post_mode": post_mode,
+                "backup_mode": backup_mode,
+            })
+
+        reverted: list[dict[str, Any]] = []
+        try:
+            # Stage restoration of pre-existing files before the first mutation.
+            for item in prepared:
+                if item["backup"]["existed"]:
+                    item["staged"] = self._stage_patch_text(
+                        item["target"], str(item["backup"]["content"]), patch_id, "revert",
+                        mode=item["backup_mode"],
+                    )
+            # A drift conflict anywhere aborts before any file is removed/restored.
+            for item in prepared:
+                entry = item["entry"]
+                self._patch_target_text(
+                    item["target"], str(entry["path"]), expected_exists=True,
+                    expected_sha256=str(entry["new_sha256"]),
+                    expected_mode=item["post_mode"],
+                )
+            for item in prepared:
+                entry, backup = item["entry"], item["backup"]
+                target, rel = item["target"], str(item["entry"]["path"])
+                self._patch_target_text(
+                    target, rel, expected_exists=True, expected_sha256=str(entry["new_sha256"]),
+                    expected_mode=item["post_mode"],
+                )
+                if backup["existed"]:
+                    os.replace(item["staged"], target)
+                    item["staged"] = None
+                else:
+                    target.unlink()
+                reverted.append(item)
+                self._patch_target_text(
+                    target, rel, expected_exists=bool(backup["existed"]),
+                    expected_sha256=str(backup.get("sha256", "")),
+                    expected_mode=item["backup_mode"],
+                )
+            self.database.execute(
+                "UPDATE coding_patches SET state = 'REVERTED', updated_at = datetime('now') WHERE patch_id = ?",
+                (patch_id,),
+            )
+        except BaseException as exc:
+            rollback_errors = self._rollback_patch_revert(reverted, patch_id)
+            if rollback_errors:
+                try:
+                    self.database.execute(
+                        "UPDATE coding_patches SET state = 'UNKNOWN_OUTCOME', updated_at = datetime('now') WHERE patch_id = ?",
+                        (patch_id,),
+                    )
+                except Exception:
+                    pass
+                details = "; ".join(rollback_errors[:5])
+                raise AutomationError(
+                    f"Patch revert failed and restoration was incomplete; inspect workspace files ({details})"
+                ) from exc
+            if isinstance(exc, AutomationError):
+                raise
+            raise AutomationError(f"Patch revert failed; reverted files were restored: {exc}") from exc
+        finally:
+            self._cleanup_staged_patch_text(prepared)
+
+        return {
+            "patch_id": patch_id,
+            "state": "REVERTED",
+            "reverted_files": [str(item["entry"]["path"]) for item in prepared],
+        }
 
     def run_tests(
         self,
@@ -1029,8 +1395,13 @@ class WorkspaceManager:
                 raise AutomationError(f"New content for '{rel}' exceeds size limit")
 
             existed = target.is_file()
+            if target.exists() and not existed:
+                raise AutomationError(f"Patch target '{rel}' must be a regular file")
+            target_mode = stat.S_IMODE(target.stat().st_mode) if existed else 0o644
+            if existed and target.stat().st_size > MAX_PATCH_BYTES:
+                raise AutomationError(f"Original file '{rel}' exceeds the patch pre-image byte limit")
             old_content = target.read_text(encoding="utf-8") if existed else ""
-            old_sha = hashlib.sha256(old_content.encode("utf-8")).hexdigest() if existed else ""
+            old_sha = self._patch_text_digest(old_content) if existed else ""
             diff_lines = list(
                 difflib.unified_diff(
                     old_content.splitlines(keepends=True),
@@ -1052,10 +1423,16 @@ class WorkspaceManager:
                     "existed": existed,
                     "old_sha256": old_sha,
                     "new_content": new_content,
-                    "new_sha256": hashlib.sha256(encoded_new).hexdigest(),
+                    "new_sha256": self._patch_text_digest(new_content),
+                    "mode": target_mode,
                 }
             )
-            backup_spec[rel] = {"existed": existed, "content": old_content, "sha256": old_sha}
+            backup_spec[rel] = {
+                "existed": existed,
+                "content": old_content,
+                "sha256": old_sha,
+                "mode": target_mode if existed else None,
+            }
 
         if not files_spec:
             raise AutomationError("Proposed multi-file patch makes no changes")

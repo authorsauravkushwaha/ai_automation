@@ -22,7 +22,13 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from hinata.core.errors import BudgetTracker, CancellationToken, ClassifiedError, ErrorCategory, TaskBudget
+from hinata.core.errors import (
+    BudgetTracker,
+    CancellationToken,
+    ClassifiedError,
+    ErrorCategory,
+    TaskBudget,
+)
 from hinata.core.tool_registry import DEFAULT_MANIFESTS
 from hinata.core.types import ActionRequest, ActionResult
 from hinata.database.database import Database
@@ -219,6 +225,14 @@ class ResourceLockManager:
         with self._guard:
             if self._owners.get(norm) == holder_id:
                 self._owners.pop(norm, None)
+
+    def holder(self, resource_key: str) -> str:
+        """Return the current owner of a resource lock, if any."""
+        norm = resource_key.strip().casefold()
+        if not norm:
+            return ""
+        with self._guard:
+            return self._owners.get(norm, "")
 
     def active_locks(self) -> dict[str, str]:
         with self._guard:
@@ -513,6 +527,7 @@ class AgentRegistry:
     ) -> None:
         self.database = database
         self.traces: Any | None = None
+        self.executor: Any | None = None
         # Agent reports are a durable runtime contract.  Upgrade an existing
         # database in place; never assume the composition root was the first
         # component to open this store.
@@ -1140,7 +1155,7 @@ class AgentRegistry:
         reviewer_feedback: list[dict[str, Any]] = []
         executed_actions: list[ActionRequest] = []
         executed_evidence: list[dict[str, Any]] = []
-        collected_evidence: list[str] = []
+        collected_evidence: list[dict[str, Any]] = []
         limitations: list[str] = []
         failed_action_keys: set[str] = set()
         total_model_calls = 0
@@ -1178,7 +1193,15 @@ class AgentRegistry:
                     cancel_token=cancel_token,
                 )
                 model_identity = decision.model_identity or model_identity
-                collected_evidence.extend(decision.evidence)
+                collected_evidence.extend(
+                    {
+                        "kind": "specialist_statement",
+                        "detail": str(item)[:500],
+                        "source": "model",
+                        "trust_label": "untrusted_content",
+                    }
+                    for item in decision.evidence[:16]
+                )
                 limitations = list(decision.limitations)
 
                 if decision.status in {"BLOCKED", "NEEDS_CLARIFICATION", "FAILED"}:
@@ -1300,7 +1323,15 @@ class AgentRegistry:
                     observations.append(obs_item)
                     iter_obs.append(obs_item)
                     if res.ok:
-                        collected_evidence.append(f"[iter {iteration}] {req.tool}: {res.summary[:220]}")
+                        collected_evidence.append(
+                            {
+                                "kind": "tool_result",
+                                "detail": str(res.summary)[:220],
+                                "source": req.tool,
+                                "iteration": iteration,
+                                "trust_label": "untrusted_content",
+                            }
+                        )
                     else:
                         any_action_failed = True
                         failed_action_keys.add(sig)

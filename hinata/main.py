@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import importlib
 import importlib.util
@@ -16,7 +17,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import contextlib
 import time
 from pathlib import Path
 from typing import Any
@@ -129,10 +129,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("gui", help="Start the PySide6 desktop interface")
     web = commands.add_parser("web", help="Serve the local browser interface (loopback by default)")
     web.add_argument("--host", default="127.0.0.1",
-                     help="Bind address; anything other than loopback is an explicit exposure")
+                     help="Loopback IP only; non-loopback binds are refused because the page contains a session token")
     web.add_argument("--port", type=int, default=8765, help="TCP port (default 8765)")
     web.add_argument("--allow-host", action="append", default=[], metavar="HOST",
-                     help="Extra allowed Host header, repeatable; '*' disables the check (DNS-rebinding guard)")
+                     help="Specific extra Host header for a trusted reverse proxy; not authentication (repeatable)")
     web.add_argument("--open", action="store_true", help="Open the UI in your default browser")
     wake = commands.add_parser("wake", help="Explicitly listen for a custom Hey HINATA wake model")
     wake.add_argument("--duration", type=float, default=5.0, help="Seconds to record after detection")
@@ -897,11 +897,11 @@ def main(argv: list[str] | None = None) -> int:
                     return 1
                 print("Unapproved task cancelled. No steps were run.")
                 return 0
-            result = assistant.tasks.get(args.id) if args.id else assistant.tasks.recent()
-            if result is None:
+            task_result = assistant.tasks.get(args.id) if args.id else assistant.tasks.recent()
+            if task_result is None:
                 print("Task not found.", file=sys.stderr)
                 return 1
-            print(json.dumps(result, indent=2, ensure_ascii=False))
+            print(json.dumps(task_result, indent=2, ensure_ascii=False))
             return 0
         if args.command == "memory":
             return memory_command(assistant, args)
@@ -945,12 +945,12 @@ def _configuration_write_lock(config_path: Path, timeout_seconds: float = 5.0):
             while True:
                 try:
                     os.lseek(fd, 0, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    lock_module.locking(fd, lock_module.LK_NBLCK, 1)
                     acquired = True
                     break
-                except OSError:
+                except OSError as exc:
                     if time.monotonic() >= deadline:
-                        raise ConfigError("Timed out waiting for configuration writer lock")
+                        raise ConfigError("Timed out waiting for configuration writer lock") from exc
                     time.sleep(0.025)
         else:
             import fcntl
@@ -960,9 +960,9 @@ def _configuration_write_lock(config_path: Path, timeout_seconds: float = 5.0):
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     acquired = True
                     break
-                except BlockingIOError:
+                except BlockingIOError as exc:
                     if time.monotonic() >= deadline:
-                        raise ConfigError("Timed out waiting for configuration writer lock")
+                        raise ConfigError("Timed out waiting for configuration writer lock") from exc
                     time.sleep(0.025)
         yield
     finally:

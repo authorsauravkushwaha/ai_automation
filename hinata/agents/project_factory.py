@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import gzip
 import hashlib
 import hmac
 import io
 import json
 import os
-from pathlib import Path
 import secrets
 import shlex
 import shutil
@@ -18,6 +16,8 @@ import sys
 import tarfile
 import time
 import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from hinata.agents.reviewer import PolyglotVerifier
@@ -83,7 +83,9 @@ class ProjectFactory:
         if secrets_store is None:
             from hinata.security.local_protection import LocalVault
             secrets_store = LocalVault(database.path.parent, enabled=True)
-        self.secrets_store = secrets_store
+        # The signing store intentionally supports either the built-in vault
+        # API or a small legacy/custom secret-store duck type.
+        self.secrets_store: Any = secrets_store
         self._fallback_key = secrets.token_bytes(32)
 
     # ------------------------------------------------- signing key management

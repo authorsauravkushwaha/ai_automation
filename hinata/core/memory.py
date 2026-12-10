@@ -544,7 +544,7 @@ class Memory:
                 f"Verified goal pattern for '{objective[:180]}': steps [{tools_label}] -> {evidence_summary[:220] or 'postconditions verified'}"
             )[:1200]
             proc_key = "proc:verified:" + hashlib.sha256(
-                f"{objective.strip().casefold()}|{tools_label}".encode("utf-8")
+                f"{objective.strip().casefold()}|{tools_label}".encode()
             ).hexdigest()[:16]
             try:
                 proc_res = self.propose_record(

@@ -32,7 +32,7 @@ class CodingSandboxMemoryRagAndSecurityTests(unittest.TestCase):
         self.assistant.close()
         self.tmp.cleanup()
 
-    def test_coding_workspace_patch_apply_revert_and_offline_sandbox(self) -> None:
+    def test_coding_workspace_patch_apply_revert_and_bounded_runner(self) -> None:
         ws_dir = self.docs / "sample_repo"
         ws_dir.mkdir(parents=True)
         (ws_dir / "calc.py").write_text("def add(a: int, b: int) -> int:\n    return a - b\n", encoding="utf-8")
@@ -48,7 +48,7 @@ class CodingSandboxMemoryRagAndSecurityTests(unittest.TestCase):
         reg = self.assistant.workspaces.register_workspace(ws_dir, name="sample_repo")
         ws_id = reg["workspace_id"]
 
-        # Initial buggy code fails sandboxed unit tests
+        # Initial buggy code fails in the resource-bounded verification runner.
         fail_run = self.assistant.workspaces.run_tests(ws_id)
         self.assertFalse(fail_run["tests_passed"])
 
@@ -62,15 +62,18 @@ class CodingSandboxMemoryRagAndSecurityTests(unittest.TestCase):
         self.assertIn("-    return a - b", prop["diff"])
         self.assertIn("a - b", (ws_dir / "calc.py").read_text(encoding="utf-8"))
 
-        # Apply patch after confirmation -> tests pass in isolated sandbox
+        # Apply patch after confirmation -> tests pass in the bounded runner.
         applied = self.assistant.workspaces.apply_patch(prop["patch_id"])
         self.assertEqual(applied["state"], "APPLIED")
         pass_run = self.assistant.workspaces.run_tests(ws_id)
         self.assertTrue(pass_run["tests_passed"], pass_run["stderr"])
 
-        # Probe sandbox network isolation
+        # Probe the reported network controls and shared filesystem boundary.
         net_probe = self.assistant.workspaces.sandbox.verify_network_blocked(ws_dir)
-        self.assertTrue(net_probe["blocked"])
+        self.assertTrue(net_probe["python_socket_guard_installed"])
+        self.assertTrue(net_probe["python_socket_probe_blocked"])
+        self.assertEqual(net_probe["os_network_isolated"], self.assistant.workspaces.sandbox._linux_netns)
+        self.assertFalse(net_probe["filesystem_isolated"])
 
         # Revert patch restores exact pre-image
         reverted = self.assistant.workspaces.revert_patch(prop["patch_id"])

@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from hinata.agents.runtime import IterativeStepDecision
-from hinata.core.planner import ExecutionPlan
 from hinata.core.providers import ModelRouter
 from hinata.core.types import ActionRequest, ActionResult, AssistantResponse
 from tests.helpers import make_assistant
@@ -19,6 +18,7 @@ class AgentRuntimeV2IntegrationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.assistant = make_assistant(self.temp.name)
+        self.addCleanup(self.assistant.close)
         self.orchestrator = self.assistant.orchestrator
 
     def _specialist_runner(self, action: ActionRequest, agent_id: str) -> ActionResult:
@@ -169,6 +169,96 @@ class AgentRuntimeV2IntegrationTests(unittest.TestCase):
         self.assertEqual(result.cycles[0].replanned_to_task_id, result.final_task_id)
         self.assertTrue((Path(self.temp.name) / "Documents" / "runtime-v2-retry").is_dir())
 
+    def test_iterative_executor_validates_model_proposals_before_the_registry_sees_them(self) -> None:
+        executor = self.orchestrator.agent_executor
+        manifest = self.orchestrator.agent_registry.get("testing")
+        valid = {
+            "status": "PROPOSE_ACTIONS",
+            "summary": "Run structural verification",
+            "diagnosis": "The requested path is present",
+            "proposed_actions": [{
+                "tool": "polyglot_verify",
+                "arguments": {"path": "Documents/demo.py"},
+            }],
+            "evidence": ["The user requested a code check"],
+            "limitations": [],
+        }
+        with patch.object(executor.llm, "complete", return_value=json.dumps(valid)):
+            decision = executor.plan_iteration(
+                manifest=manifest,
+                objective="Verify Documents/demo.py",
+                iteration=1,
+                max_iterations=3,
+                observations=[],
+            )
+        self.assertEqual(decision.status, "PROPOSE_ACTIONS")
+        self.assertEqual(decision.proposed_actions, valid["proposed_actions"])
+
+        invalid = {**valid, "proposed_actions": [{"tool": "clear_memory", "arguments": {}}]}
+        with patch.object(executor.llm, "complete", return_value=json.dumps(invalid)):
+            rejected = executor.plan_iteration(
+                manifest=manifest,
+                objective="Verify Documents/demo.py",
+                iteration=1,
+                max_iterations=3,
+                observations=[],
+            )
+        self.assertEqual(rejected.status, "FAILED")
+        self.assertIn("outside the specialist allowlist", rejected.summary)
+
+        contradictory = {**valid, "status": "COMPLETE"}
+        with patch.object(executor.llm, "complete", return_value=json.dumps(contradictory)):
+            rejected_completion = executor.plan_iteration(
+                manifest=manifest,
+                objective="Verify Documents/demo.py",
+                iteration=1,
+                max_iterations=3,
+                observations=[],
+            )
+        self.assertEqual(rejected_completion.status, "FAILED")
+        self.assertIn("cannot include proposed actions", rejected_completion.summary)
+
+    def test_iterative_completion_is_allowed_without_remaining_tool_calls(self) -> None:
+        executor = self.orchestrator.agent_executor
+        manifest = self.orchestrator.agent_registry.get("testing")
+        response = {
+            "status": "COMPLETE",
+            "summary": "All requested checks are already evidenced",
+            "diagnosis": "No further tool call is needed",
+            "proposed_actions": [],
+            "evidence": ["Recorded checks are complete"],
+            "limitations": [],
+        }
+        with patch.object(executor.llm, "complete", return_value=json.dumps(response)):
+            decision = executor.plan_iteration(
+                manifest=manifest,
+                objective="Summarize the verified checks",
+                iteration=2,
+                max_iterations=3,
+                observations=[{"tool": "polyglot_verify", "ok": True}],
+                remaining_tool_calls=0,
+            )
+        self.assertEqual(decision.status, "COMPLETE")
+        self.assertEqual(decision.proposed_actions, [])
+
+    def test_resource_lock_contention_identifies_current_holder(self) -> None:
+        locks = self.orchestrator.agent_registry.locks
+        self.assertTrue(locks.acquire("workspace:demo", "agent-1"))
+        self.assertFalse(locks.acquire("WORKSPACE:DEMO", "agent-2"))
+        self.assertEqual(locks.holder("workspace:demo"), "agent-1")
+        locks.release("workspace:demo", "agent-1")
+        self.assertEqual(locks.holder("workspace:demo"), "")
+
+    def test_agent_runtime_wrapper_forwards_explicit_plan_approval(self) -> None:
+        with patch.object(
+            self.orchestrator,
+            "execute_plan",
+            return_value=AssistantResponse("executed", True, "completed"),
+        ) as execute:
+            result = self.assistant.execute_plan([], confirmed_plan=True)
+        self.assertTrue(result.success)
+        self.assertTrue(execute.call_args.kwargs["confirmed_plan"])
+
     def test_specialist_iterations_persist_and_reviewer_rejection_requests_repair(self) -> None:
         project = Path(self.temp.name) / "Documents" / "specialist-project"
         project.mkdir()
@@ -207,6 +297,9 @@ class AgentRuntimeV2IntegrationTests(unittest.TestCase):
                 max_iterations=3, reviewer_callback=review,
             )
         self.assertTrue(report.success, report.summary)
+        self.assertTrue(report.evidence)
+        self.assertTrue(all(isinstance(item, dict) for item in report.evidence))
+        self.assertTrue(any(item.get("trust_label") == "untrusted_content" for item in report.evidence))
         self.assertGreaterEqual(review_count, 2)
         saved_iterations = self.orchestrator.agent_registry.iterations_for_task("integration-root")
         self.assertTrue(saved_iterations)
@@ -335,7 +428,10 @@ class AgentRuntimeV2IntegrationTests(unittest.TestCase):
             manifest_path=package["manifest_path"], trusted_public_key=package["public_key"]
         )
         self.assertTrue(pinned["verified"])
-        manifest["public_key"] = "A" + manifest["public_key"][1:]
+        original_public_key = manifest["public_key"]
+        replacement_prefix = "A" if not original_public_key.startswith("A") else "B"
+        manifest["public_key"] = replacement_prefix + original_public_key[1:]
+        self.assertNotEqual(manifest["public_key"], original_public_key)
         manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         self.assertFalse(self.orchestrator.project_factory.verify_release(
             manifest_path=package["manifest_path"]
