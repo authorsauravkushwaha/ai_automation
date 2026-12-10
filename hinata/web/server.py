@@ -6,12 +6,12 @@ and PIN gates) to a browser so the owner can chat from a local tab.
 
 Security posture
 ----------------
-* Binds to ``127.0.0.1`` by default; any other bind address is explicit opt-in.
+* Binds to a numeric loopback address only; non-loopback binds are refused.
 * Every ``/api/`` call must carry the per-run session token embedded in the
-  served page. No CORS headers are ever sent, so a foreign origin can neither
-  read the token nor forge API calls (CSRF defence).
-* The ``Host`` header must be a loopback name or an explicitly allowed host
-  (``--allow-host``), which defeats DNS-rebinding against the loopback server.
+  served page. No CORS headers are sent. The token is not user authentication.
+* The ``Host`` header must be a loopback name or an explicitly allowed host.
+  Host validation is a DNS-rebinding guard, not peer authentication; remote
+  access requires an authenticated reverse proxy in front of this loopback UI.
 * Approvals resume the exact action or plan the server produced. The browser
   only sends yes/no (plus a PIN when demanded); it never supplies tool
   arguments back to the engine.
@@ -21,8 +21,10 @@ Security posture
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import secrets
+import socket
 import sys
 import threading
 import webbrowser
@@ -40,6 +42,25 @@ _MAX_TEXT_CHARS = 8000
 _THINK_MODES = ("off", "quick", "balanced", "deep", "ultra")
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _TOKEN_PLACEHOLDER = "__HINATA_TOKEN__"  # noqa: S105 - template marker, not a secret
+
+
+def _normalize_loopback_bind(host: str) -> str:
+    """Return a numeric loopback bind address or reject the requested exposure."""
+    cleaned = str(host).strip().strip("[]").lower()
+    if cleaned == "localhost":
+        # Avoid resolver/hosts-file surprises and make the default deterministic.
+        return "127.0.0.1"
+    try:
+        address = ipaddress.ip_address(cleaned)
+    except ValueError as exc:
+        raise ValueError("HINATA web may bind only to a loopback IP address (127.0.0.0/8 or ::1)") from exc
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    if not address.is_loopback:
+        raise ValueError("HINATA web refuses non-loopback binds because the page contains a session token")
+    return str(address)
+
+
 _PAGE_CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "
     "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
@@ -90,10 +111,12 @@ class WebApp:
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.Lock()
         self.pending: AssistantResponse | None = None
-        self.allow_any_host = "*" in allow_hosts
-        self.allowed_hosts = set(_LOOPBACK_HOSTS) | {
-            str(host).strip().lower() for host in allow_hosts if host and host != "*"
-        }
+        if any(str(host).strip() == "*" for host in allow_hosts):
+            raise ValueError("Wildcard Host access is disabled; configure specific trusted proxy hostnames")
+        extras = {str(host).strip().lower() for host in allow_hosts if str(host).strip()}
+        if any(any(char in host for char in "\\/\r\n @?#") for host in extras):
+            raise ValueError("Allowed Host entries must be hostnames or IP literals, without paths or whitespace")
+        self.allowed_hosts = set(_LOOPBACK_HOSTS) | extras
         self.page = (_STATIC_DIR / "index.html").read_text(encoding="utf-8").replace(
             _TOKEN_PLACEHOLDER, self.token
         ).encode("utf-8")
@@ -364,8 +387,6 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _host_allowed(self) -> bool:
         app = self.app
-        if app.allow_any_host:
-            return True
         raw = (self.headers.get("Host") or "").strip().lower()
         if raw.startswith("["):
             host = raw[1 : raw.find("]")] if "]" in raw else ""
@@ -501,15 +522,57 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_json(code, result)
 
 
+class _LoopbackHTTPServer(ThreadingHTTPServer):
+    """Threaded loopback server with bounded workers and socket deadlines."""
+
+    max_workers = 16
+    request_timeout_seconds = 10.0
+    request_queue_size = 16
+    daemon_threads = True
+    block_on_close = False
+
+    def __init__(self, server_address: tuple[Any, ...], request_handler: type[BaseHTTPRequestHandler]) -> None:
+        self.address_family = socket.AF_INET6 if ":" in str(server_address[0]) else socket.AF_INET
+        if self.address_family == socket.AF_INET6 and len(server_address) == 2:
+            server_address = (*server_address, 0, 0)
+        self._worker_slots = threading.BoundedSemaphore(self.max_workers)
+        super().__init__(server_address, request_handler)
+
+    def process_request(
+        self, request: socket.socket | tuple[bytes, socket.socket], client_address: Any
+    ) -> None:
+        if not self._worker_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._worker_slots.release()
+            raise
+
+    def process_request_thread(
+        self, request: socket.socket | tuple[bytes, socket.socket], client_address: Any
+    ) -> None:
+        client_socket = request[1] if isinstance(request, tuple) else request
+        try:
+            client_socket.settimeout(self.request_timeout_seconds)
+            super().process_request_thread(request, client_address)
+        finally:
+            self._worker_slots.release()
+
+
 def build_server(
     assistant: HinataAssistant,
     host: str = "127.0.0.1",
     port: int = 8765,
     allow_hosts: tuple[str, ...] | list[str] = (),
 ) -> ThreadingHTTPServer:
-    """Create (but do not start) the web server; port 0 picks a free port."""
-    server = ThreadingHTTPServer((host, port), _Handler)
-    server.web = WebApp(assistant, allow_hosts)  # type: ignore[attr-defined]
+    """Create (but do not start) a loopback-only server; port 0 picks a free port."""
+    bind_host = _normalize_loopback_bind(host)
+    web_app = WebApp(assistant, allow_hosts)
+    address: tuple[Any, ...] = (bind_host, port, 0, 0) if ":" in bind_host else (bind_host, port)
+    server = _LoopbackHTTPServer(address, _Handler)
+    server.web = web_app  # type: ignore[attr-defined]
     return server
 
 
@@ -527,17 +590,20 @@ def run_web(
         return 2
     try:
         server = build_server(assistant, host, port, allow_hosts)
+    except ValueError as exc:
+        print(f"HINATA web: unsafe or invalid bind/Host policy: {exc}", file=sys.stderr)
+        return 2
     except OSError as exc:
         print(f"HINATA web: cannot bind {host}:{port}: {exc}", file=sys.stderr)
         print("Another process may already use this port; try --port with a different number.", file=sys.stderr)
         return 1
-    display_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    display_host = str(server.server_address[0])
+    if ":" in display_host:
+        display_host = f"[{display_host}]"
     url = f"http://{display_host}:{server.server_port}/"
     print(f"HINATA web UI: {url}")
-    if host.lower() not in _LOOPBACK_HOSTS:
-        print(f"WARNING: binding to {host} exposes the UI beyond loopback. The session token still guards every API call.")
-        if not allow_hosts:
-            print("Non-loopback Host headers are rejected; pass --allow-host <hostname> (or '*') for the names you will use.")
+    if allow_hosts:
+        print("WARNING: Host allow-listing is not authentication. Use only specific trusted names behind an authenticated reverse proxy for remote access.")
     print("Approvals and PIN gates are unchanged. Press Ctrl+C to stop.")
     if open_browser:
         try:

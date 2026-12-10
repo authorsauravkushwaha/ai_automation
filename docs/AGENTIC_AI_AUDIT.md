@@ -1,6 +1,10 @@
-# HINATA agentic-AI audit and repair register
+# HINATA agentic-AI audit and repair register (historical)
 
-Audit snapshot: current working tree on `arena/250bdccf-ai-automation`, based on `4b39bc8`.
+> This audit is a historical working-tree snapshot, not a current-state certification. Its fixes and
+> limitations were not all rechecked on the active checkout. See the [current adoption/evidence review](ADOPTION_REVIEW.md)
+> and [current capability/roadmap limits](STAGE_STATUS.md).
+
+Audit snapshot: working tree on `arena/250bdccf-ai-automation`, based on `4b39bc8`.
 The audit reviewed the assistant request path, model client/reply parsing, planner and task store,
 tool/policy registries, web search, application control, code generation, installation, voice,
 GUI concurrency, and the portable test suite. The repository is an agentic-assistant application

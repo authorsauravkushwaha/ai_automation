@@ -1,5 +1,7 @@
-# Ultron audit remediation — working-tree status
+# Ultron audit remediation — historical working-tree status
 
+> **Snapshot dated 2026-11-27.** This status is not a complete revalidation against the current checkout;
+> see [the current adoption/evidence review](ADOPTION_REVIEW.md) and [current 36-probe reconciliation](ULTRON_WEAKNESS_AUDIT.md).
 > **Subsequent quality repair:** [Adaptive Ultron results and limitations](ULTRON_QUALITY.md).
 > The earlier platform/quality checkpoints below remain historical evidence.
 
@@ -230,7 +232,7 @@ No target-device results are available from this sandbox. A remote provider's st
 | U067 | Implemented | Resolve/validate entire address answer at connection time; connect numeric addresses without re-resolution. HTTPS preserves original hostname/SNI and certificate verification. H rebinding/mixed-answer/TLS tests. |
 | U068 | Implemented | Protected public urllib opener disables ambient proxies. `security/net_guards.py`; network regression suite. |
 | U069 | Partial | Playwright context routes same-origin HTTP through pinned fetches; redirects, subresources and forms are mediated, SW/WebSockets/downloads blocked. Selenium refuses unguarded automation. H policy tests; actual Chromium acceptance passes locally and in CI; OS-level native egress containment remains separate. |
-| U070 | Open | Python socket guard is not an OS firewall. Native child isolation remains platform-dependent. |
+| U070 | Partial | Supported Linux workspace runs use a kernel user/network namespace inherited by native descendants; a real native-child loopback egress regression covers it. Fallback platforms only have the Python socket hook, which does not block DNS/native egress. Filesystem access remains shared; Windows/other-platform network isolation is still open. |
 | U071 | Partial | Policy event histories are bounded deques (1000 entries). Lifetime totals/durable retention still need policy. |
 | U072 | Partial | New writes use versioned cryptography AES-256-GCM, with no legacy fallback. Legacy reads and backup-first transactional schedule migration tested. External cryptographic review and owner migration of existing data remain pending. |
 | U073 | Open | At-rest encryption default remains unchanged; no silent key/data migration. |
@@ -301,8 +303,8 @@ No target-device results are available from this sandbox. A remote provider's st
 
 ## Next implementation priorities
 
-- U069/U070: add OS-level native egress
-  enforcement beyond page routing and Python socket guards.
+- U069/U070: extend OS-level native egress enforcement to fallback platforms and
+  add a genuine filesystem boundary for untrusted code; keep degraded modes explicit.
 - U029/U030/U064: extend resource supervision to remaining tool threads, add
   aggregate containment, and reconcile unknown effects durably across restarts.
 - U072/U073/U074/U086: externally review the new AEAD/migration implementation,

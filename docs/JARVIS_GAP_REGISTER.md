@@ -1,5 +1,10 @@
 # HINATA J.A.R.V.I.S. capability matrix and gap register
 
+> **Historical reconciliation.** The latest register update is dated 2026-11-30 and refers to a
+> different active branch. It is a useful capability inventory, not a current-state audit or proof
+> of adoption. Check the [current adoption/evidence review](ADOPTION_REVIEW.md) and
+> [roadmap limits](STAGE_STATUS.md) for this checkout.
+
 **Historical baseline:** this register began from working tree `arena/cb618032-ai-automation`,
 base `ea3eb9b505df742b382010a67dfa98b5116ad068` (2026-11-15 UTC).
 

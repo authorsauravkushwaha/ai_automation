@@ -54,7 +54,7 @@ image = [
   "huggingface-hub>=0.23,<3",
   "Pillow>=10,<14",
 ]
-web-automation = ["playwright>=1.49", "selenium>=4.15"]
+web-automation = ["playwright>=1.49,<2", "selenium>=4.15,<5"]
 dev = ["ruff>=0.6,<1", "mypy>=1.11,<2"]
 
 [project.scripts]

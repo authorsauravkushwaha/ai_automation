@@ -1,4 +1,9 @@
-# HINATA weakness audit — round 2, 100 fresh findings
+# HINATA weakness audit — round 2, 100 historical findings
+
+> **Historical snapshot.** This round-two audit belongs to branch `arena/ba089f7a-ai-automation`,
+> base `9940e48b2aa6ff34a4b8d5793b1ec5571ee586b8`. “Fixed” below describes that snapshot's
+> remediation, not a fresh verification against the current checkout. See the [current adoption/evidence review](ADOPTION_REVIEW.md)
+> and [current Ultron probe reconciliation](ULTRON_WEAKNESS_AUDIT.md).
 
 **Branch:** `arena/ba089f7a-ai-automation`
 **Base commit:** `9940e48b2aa6ff34a4b8d5793b1ec5571ee586b8`

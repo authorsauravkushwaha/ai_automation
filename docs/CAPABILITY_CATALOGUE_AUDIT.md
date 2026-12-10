@@ -1,4 +1,7 @@
-# HINATA audit against the supplied agentic-AI capability catalogue
+# HINATA audit against the supplied agentic-AI capability catalogue (historical)
+
+> This 2026-11-17 catalogue assessment is tied to a different branch and an incomplete supplied
+> catalogue (items 1–227 only). Do not treat it as a current capability score. See the [current adoption/evidence review](ADOPTION_REVIEW.md).
 
 **Audit date:** 2026-11-17 UTC  
 **Branch:** `arena/8e6a14e7-ai-automation` (base `2854baa642c2f55d11d44471abb03599e1f8d676`)  

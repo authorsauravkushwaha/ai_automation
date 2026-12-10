@@ -503,7 +503,7 @@ class TaskScheduler:
             return "MISSING"
         if target.is_file():
             st = target.stat()
-            hasher.update(f"file:{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+            hasher.update(f"file:{st.st_size}:{st.st_mtime_ns}".encode())
             return hasher.hexdigest()
         count = 0
         for dirpath, dirnames, filenames in os.walk(target):
@@ -515,7 +515,7 @@ class TaskScheduler:
                 try:
                     st = fp.stat()
                     rel = fp.relative_to(target).as_posix()
-                    hasher.update(f"{rel}:{st.st_size}:{st.st_mtime_ns}\n".encode("utf-8"))
+                    hasher.update(f"{rel}:{st.st_size}:{st.st_mtime_ns}\n".encode())
                 except OSError:
                     continue
                 count += 1

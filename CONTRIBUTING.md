@@ -21,10 +21,36 @@ mypy hinata
 ```
 
 For the Windows desktop, install `.[gui]`; audio and other extras are listed in
-`pyproject.toml`. Do not download models or install heavy packages unless you
-need them for your work. The suite skips optional features when dependencies or
-platform capabilities are unavailable; report skips and real-device tests
-separately from simulated tests. See the [offline isolation guide](docs/OFFLINE_ISOLATION.md)
+`pyproject.toml`. `constraints-runtime-py311.txt` pins the direct runtime
+requirements for the declared runtime extras. The `[dev]` extra is pinned
+separately in `constraints-dev.txt`; neither constraints file is a transitive
+lock. For a transitive, hash-checked common profile on Linux with CPython 3.11,
+install `requirements-optional-linux-py311.lock`, then install HINATA without
+resolving its dependencies again:
+
+```bash
+python -m pip install --require-hashes -r requirements-optional-linux-py311.lock
+python -m pip install --no-deps -e .
+python -m pip check
+```
+
+Refresh the common lock deliberately with CPython 3.11 and `pip-tools`:
+
+```bash
+python -m pip install pip-tools
+pip-compile --resolver=backtracking --generate-hashes --allow-unsafe --strip-extras \
+  -c constraints-runtime-py311.txt \
+  -o requirements-optional-linux-py311.lock requirements-optional-linux-py311.in
+```
+
+Review the complete transitive diff and rerun the optional-runtime CI job before
+updating pins. That lock intentionally excludes the large image/speaker extras,
+Windows-only audio, and native ANN build. Those extras have exact direct pins but
+need platform/hardware-specific validation before claiming a full transitive lock.
+Do not download models or install heavy packages unless you need them for your
+work. The suite skips optional features when dependencies or platform
+capabilities are unavailable; report skips and real-device tests separately from
+simulated tests. See the [offline isolation guide](docs/OFFLINE_ISOLATION.md)
 for the opt-in real-model acceptance test.
 
 ## Making changes

@@ -1,6 +1,11 @@
-# HINATA weakness audit — 100 findings
+# HINATA weakness audit — 100 historical findings
 
-**Scope:** the whole working tree at branch `arena/d5354f12-ai-automation`
+> **Historical snapshot.** This audit belongs to branch `arena/d5354f12-ai-automation`
+> (base `d2c2998`), not the current checkout. Findings, fixes, tests, and counts below
+> are evidence for that snapshot only. See [the current adoption/evidence review](ADOPTION_REVIEW.md)
+> and [current Ultron probe reconciliation](ULTRON_WEAKNESS_AUDIT.md) before treating an item as open or closed today.
+
+**Historical scope:** the whole working tree at branch `arena/d5354f12-ai-automation`
 (base `d2c2998`).
 **Method:** every finding below was *reproduced before it was written down* —
 by executing a probe script, a lint/type run, a coverage run, or a static

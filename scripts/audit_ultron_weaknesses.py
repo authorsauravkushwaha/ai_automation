@@ -1,9 +1,9 @@
-"""Non-destructive evidence probes for docs/ULTRON_WEAKNESS_AUDIT.md.
+"""Non-destructive regression probes for the historical Ultron weakness audit.
 
 Run from the checkout: python scripts/audit_ultron_weaknesses.py
 Each probe uses a temporary data directory. No real browser, network request,
-PIN bypass, or destructive tool is executed. 'observed' means the documented
-weakness still reproduces, NOT that the application passed a safety test.
+PIN bypass, or destructive tool is executed. ``observed`` means the documented
+weakness still reproduces; an inconclusive/error probe also fails the run.
 """
 from __future__ import annotations
 
@@ -22,8 +22,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from hinata.automation.app_control import AutomationError  # noqa: E402
 from hinata.core.assistant import HinataAssistant  # noqa: E402
-from hinata.core.errors import BudgetTracker, TaskBudget  # noqa: E402
+from hinata.core.errors import BudgetTracker, ClassifiedError, TaskBudget  # noqa: E402
 from hinata.core.observability import TraceRecorder  # noqa: E402
 from hinata.core.reasoning import (  # noqa: E402
     ThinkingEngine,
@@ -82,10 +83,22 @@ def numeric_requirements(a, root):
 def reasoning_budget(a, root):
     budget = BudgetTracker(TaskBudget(max_model_calls=1))
     state = _RunBudget(budget, thinking_mode("ultra"), None, time.monotonic(), 150, 7)
-    for _ in range(3):
-        state.check()
-        state.spend()
-    return budget.model_calls == 0, {"thinking_calls": state.calls, "shared_budget_calls": budget.model_calls}
+    blocked = False
+    try:
+        for _ in range(3):
+            state.check()
+            state.spend()
+    except ClassifiedError as exc:
+        blocked = True
+        error = str(exc)
+    else:
+        error = ""
+    return budget.model_calls == 0, {
+        "thinking_calls": state.calls,
+        "shared_budget_calls": budget.model_calls,
+        "blocked_at_budget": blocked,
+        "error": error,
+    }
 
 
 @probe
@@ -156,17 +169,30 @@ def persist_indentation(a, root):
 
 @probe
 def schedule_truncation(a, root):
-    a.scheduler.schedule(title="probe", request_text="x" * 2000 + " NEVER DELETE ANYTHING")
+    try:
+        a.scheduler.schedule(title="probe", request_text="x" * 2000 + " NEVER DELETE ANYTHING")
+    except ValueError as exc:
+        return False, {"rejected_without_truncation": True, "reason": str(exc)}
     row = a.scheduler.list_schedules()[0]
     return "NEVER" not in row["request_text"], {"stored_length": len(row["request_text"])}
 
 
 @probe
 def schedule_budget(a, root):
-    a.scheduler.schedule(title="probe", request_text="system info", run_at_epoch=1, budget={"max_tool_calls": 0})
-    with patch.object(a, "process_text", return_value=AssistantResponse("mocked")) as process:
-        a.scheduler.tick(a.run_scheduled_task, now_epoch=2)
-    return process.call_count == 1, str(process.call_args)
+    a.scheduler.schedule(
+        title="probe",
+        request_text="system info",
+        run_at_epoch=1,
+        autonomy_mode="LOW_RISK_AUTONOMY",
+        budget={"max_tool_calls": 0},
+    )
+    with patch.object(
+        a.orchestrator,
+        "_dispatch_tool",
+        return_value=ActionResult("system_info", True, "mock only"),
+    ) as dispatch:
+        outcome = a.scheduler.tick(a.run_scheduled_task, now_epoch=2)
+    return dispatch.call_count > 0, {"dispatch_calls": dispatch.call_count, "outcome": outcome}
 
 
 @probe
@@ -188,7 +214,10 @@ def schedule_expiry_snapshot(a, root):
 
 @probe
 def schedule_online_type(a, root):
-    a.scheduler.schedule(title="probe", request_text="system info", requires_online=2)
+    try:
+        a.scheduler.schedule(title="probe", request_text="system info", requires_online=2)
+    except ValueError as exc:
+        return False, {"rejected_invalid_type": True, "reason": str(exc)}
     value = a.scheduler.list_schedules()[0]["requires_online"]
     return value == 2, value
 
@@ -199,6 +228,8 @@ def schedule_integer_overflow(a, root):
         a.scheduler.schedule(title="probe", request_text="system info", interval_seconds=2**80)
     except OverflowError as exc:
         return True, str(exc)
+    except ValueError as exc:
+        return False, {"rejected_out_of_range": True, "reason": str(exc)}
     return False, "accepted or rejected differently"
 
 
@@ -261,7 +292,10 @@ def reviewer_wrong_content(a, root):
 def code_review_escape(a, root):
     target = root / "outside.py"
     target.write_text("def outside():\n    pass\n", encoding="utf-8")
-    result = a.dev_assistant.code_review(path=str(target), workspace=str(root / "Documents"))
+    try:
+        result = a.dev_assistant.code_review(path=str(target), workspace=str(root / "Documents"))
+    except AutomationError as exc:
+        return False, {"outside_target_refused": True, "reason": str(exc)}
     return result["files_scanned"] == 1, result
 
 
@@ -270,7 +304,10 @@ def dependency_symlink(a, root):
     target = root / "outside.txt"
     target.write_text("synthetic-private-dependency-marker", encoding="utf-8")
     (root / "Documents/requirements.txt").symlink_to(target)
-    result = a.dev_assistant.dependency_audit(str(root / "Documents"))
+    try:
+        result = a.dev_assistant.dependency_audit(str(root / "Documents"))
+    except AutomationError as exc:
+        return False, {"outside_manifest_refused": True, "reason": str(exc)}
     return "synthetic-private-dependency-marker" in json.dumps(result), result
 
 
@@ -344,7 +381,10 @@ def clear_retains_reflections(a, root):
 @probe
 def schedule_unredacted(a, root):
     marker = "password=synthetic-only-not-a-real-secret"
-    a.scheduler.schedule(title="probe", request_text=marker)
+    try:
+        a.scheduler.schedule(title="probe", request_text=marker)
+    except ValueError as exc:
+        return False, {"secret_like_text_refused": True, "reason": str(exc)}
     row = a.scheduler.list_schedules()[0]
     return row["request_text"] == marker, "The synthetic password-like marker was retained verbatim."
 
@@ -361,7 +401,10 @@ def tool_budget_not_enforced(a, root):
 def pytest_target_flag(a, root):
     result = SimpleNamespace(returncode=0, stdout="", stderr="")
     with patch("hinata.automation.dev_assistant.subprocess.run", return_value=result) as run:
-        a.dev_assistant.run_tests(workspace=str(root / "Documents"), target="--collect-only")
+        try:
+            a.dev_assistant.run_tests(workspace=str(root / "Documents"), target="--collect-only")
+        except AutomationError as exc:
+            return False, {"option_shaped_target_refused": True, "reason": str(exc)}
     argv = run.call_args.args[0]
     return "--collect-only" in argv and "--" not in argv, argv
 
@@ -385,8 +428,16 @@ def main():
                 results.append({"probe": name, "observed": None, "error": f"{type(exc).__name__}: {exc}"})
             finally:
                 assistant.close()
-    print(json.dumps({"purpose": "weakness reproduction, not safety-test success", "probes": results}, indent=2, default=str))
-    return int(any(row["observed"] is not True for row in results))
+    reproduced = sum(row["observed"] is True for row in results)
+    inconclusive = sum(row["observed"] is None for row in results)
+    summary = {
+        "total": len(results),
+        "reproduced": reproduced,
+        "not_reproduced": len(results) - reproduced - inconclusive,
+        "inconclusive": inconclusive,
+    }
+    print(json.dumps({"purpose": "regression audit; observed weaknesses fail", "summary": summary, "probes": results}, indent=2, default=str))
+    return int(reproduced > 0 or inconclusive > 0)
 
 
 if __name__ == "__main__":

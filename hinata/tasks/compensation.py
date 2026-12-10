@@ -13,7 +13,6 @@ import base64
 import hashlib
 import json
 import uuid
-from pathlib import Path
 from typing import Any
 
 from hinata.automation.app_control import AutomationError

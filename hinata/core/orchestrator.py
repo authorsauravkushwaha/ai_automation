@@ -72,7 +72,7 @@ from hinata.core.planner import (
     PlanningError,
     PlanNode,
 )
-from hinata.core.providers import HardwareCapabilityService
+from hinata.core.providers import HardwareCapabilityService, ModelBenchmarkStore
 from hinata.core.reasoning import (
     ReasoningTrace,
     ReflectionStore,
@@ -88,7 +88,6 @@ from hinata.core.runtime_limits import (
     bounded_operation,
     node_limits,
 )
-from hinata.core.providers import ModelBenchmarkStore
 from hinata.core.tool_registry import ToolRegistry
 from hinata.core.types import ActionRequest, ActionResult, AssistantResponse
 from hinata.knowledge.index import KnowledgeIndex, verify_claim_citations
@@ -2896,7 +2895,9 @@ class Orchestrator:
             return ActionResult(
                 tool,
                 bool(data["tests_passed"]),
-                f"Sandbox tests {'PASSED' if data['tests_passed'] else 'FAILED'} (isolation={data['isolation_backend']}):\n{data['stdout']}\n{data['stderr']}".strip(),
+                f"Project tests {'PASSED' if data['tests_passed'] else 'FAILED'} "
+                f"(execution controls={data['isolation_backend']}; network={data['network_scope']}; "
+                f"filesystem={data['filesystem_scope']}):\n{data['stdout']}\n{data['stderr']}".strip(),
                 data,
             )
         if tool == "run_linter":

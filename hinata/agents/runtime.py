@@ -15,10 +15,10 @@ preflight executor.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import hashlib
 import json
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 from hinata.agents.registry import AgentManifest, SubtaskReport
@@ -90,6 +90,55 @@ class AgentExecutor:
         self.llm = llm
         self.enabled = enabled
         self.max_report_tokens = max(128, min(max_report_tokens, 1200))
+
+    @staticmethod
+    def _clean_text(value: Any, *, field: str, max_len: int, required: bool) -> str:
+        if not isinstance(value, str):
+            raise ValueError(f"Iterative {field} must be text")
+        cleaned = value.strip()
+        if required and not cleaned:
+            raise ValueError(f"Iterative {field} must not be empty")
+        if len(cleaned) > max_len:
+            raise ValueError(f"Iterative {field} exceeds {max_len} characters")
+        return str(redact_value(cleaned))
+
+    @staticmethod
+    def _clean_string_list(value: Any, *, field: str) -> list[str]:
+        if not isinstance(value, list) or len(value) > 16:
+            raise ValueError(f"Iterative {field} must be a bounded list")
+        cleaned: list[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                raise ValueError(f"Every iterative {field} item must be text")
+            item = item.strip()
+            if len(item) > 500:
+                raise ValueError(f"Iterative {field} items may not exceed 500 characters")
+            if item:
+                cleaned.append(str(redact_value(item)))
+        return cleaned
+
+    @staticmethod
+    def _clean_proposals(value: Any, manifest: AgentManifest) -> list[dict[str, Any]]:
+        if not isinstance(value, list) or len(value) > 16:
+            raise ValueError("Iterative proposed_actions must be a bounded list")
+        proposals: list[dict[str, Any]] = []
+        for index, item in enumerate(value, 1):
+            if not isinstance(item, dict) or set(item) != {"tool", "arguments"}:
+                raise ValueError(f"Iterative action {index} must contain only tool and arguments")
+            tool = item["tool"]
+            arguments = item["arguments"]
+            if not isinstance(tool, str) or tool not in manifest.allowed_tools:
+                raise ValueError(f"Iterative action {index} uses a tool outside the specialist allowlist")
+            if not isinstance(arguments, dict) or len(arguments) > 64:
+                raise ValueError(f"Iterative action {index} arguments must be a bounded object")
+            try:
+                encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Iterative action {index} arguments are not strict JSON") from exc
+            if len(encoded) > 4000:
+                raise ValueError(f"Iterative action {index} arguments exceed 4000 characters")
+            proposals.append({"tool": tool, "arguments": arguments})
+        return proposals
 
     @staticmethod
     def _assignment_payload(
@@ -323,7 +372,7 @@ class AgentExecutor:
         safe_obs = redact_value(observations[-8:])
         safe_feedback = redact_value((reviewer_feedback or [])[-4:])
         safe_mem = redact_value((memories or [])[:5])
-        max_batch = max(1, min(int(remaining_tool_calls), int(manifest.max_tool_calls), 4))
+        max_batch = max(0, min(int(remaining_tool_calls), int(manifest.max_tool_calls), 4))
 
         prompt_payload = {
             "trusted_runtime_metadata": {
@@ -385,7 +434,7 @@ class AgentExecutor:
             if status == "PROPOSE_ACTIONS" and not proposed:
                 raise ValueError("PROPOSE_ACTIONS requires at least one proposed action")
             if status != "PROPOSE_ACTIONS" and proposed:
-                proposed = []
+                raise ValueError(f"{status} cannot include proposed actions")
             evidence = self._clean_string_list(parsed.get("evidence", []), field="evidence")
             limitations = self._clean_string_list(parsed.get("limitations", []), field="limitations")
             return IterativeStepDecision(

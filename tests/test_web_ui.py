@@ -72,6 +72,11 @@ class WebUITests(unittest.TestCase):
         return status, payload
 
     # ------------------------------------------------------------- serving
+    def test_web_server_bounds_client_workers_and_socket_deadlines(self) -> None:
+        self.assertEqual(self.server.max_workers, 16)
+        self.assertEqual(self.server.request_queue_size, 16)
+        self.assertEqual(self.server.request_timeout_seconds, 10.0)
+
     def test_page_embeds_session_token_and_csp(self) -> None:
         status, headers, raw = self.request("GET", "/")
         self.assertEqual(status, 200)
@@ -108,9 +113,18 @@ class WebUITests(unittest.TestCase):
         self.assertEqual(status, 403)
         status, _ = self.api("GET", "/api/state", host=f"evil.example.com:{self.port}")
         self.assertEqual(status, 403)
+        status, _, _ = self.request("GET", "/", host=f"evil.example.com:{self.port}")
+        self.assertEqual(status, 403)
         status, payload = self.api("GET", "/api/state", host=f"localhost:{self.port}")
         self.assertEqual(status, 200)
         self.assertFalse(payload["llm_enabled"])
+
+    def test_unsafe_bind_and_wildcard_host_allowlist_are_refused(self) -> None:
+        for host in ("0.0.0.0", "::", "192.0.2.5", "example.test"):
+            with self.subTest(host=host), self.assertRaisesRegex(ValueError, "loopback|session token"):
+                build_server(self.assistant, host, 0, allow_hosts=["example.test"])
+        with self.assertRaisesRegex(ValueError, "Wildcard Host"):
+            build_server(self.assistant, "127.0.0.1", 0, allow_hosts=["*"])
 
     def test_explicit_allow_host_widens_policy(self) -> None:
         self.server.web.allowed_hosts.add("preview.example.app")
