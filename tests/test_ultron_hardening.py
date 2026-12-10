@@ -24,7 +24,11 @@ from unittest.mock import MagicMock, Mock, patch
 
 from hinata.automation.app_control import AutomationError
 from hinata.automation.web_automation import FillPlan, WebAutomation
-from hinata.automation.workspace import IsolatedSandboxRunner, _linux_netns_supported
+from hinata.automation.workspace import (
+    IsolatedSandboxRunner,
+    WorkspaceManager,
+    _linux_netns_supported,
+)
 from hinata.core.types import ActionRequest
 from hinata.security.browser_egress import BrowserEgress, guarded_page
 from hinata.security.local_protection import (
@@ -446,6 +450,13 @@ class IndependentVerificationTests(unittest.TestCase):
             self.files.create_archive(str(source), "Documents/bundle.zip")
         self.assertFalse((self.root / "bundle.zip").exists())
         self.assertFalse(list(self.root.glob(".hinata-archive-*")))
+
+    def test_patch_modes_match_platform_capabilities(self):
+        self.assertEqual(WorkspaceManager._normalize_patch_mode(0o100644, windows=False), 0o644)
+        self.assertEqual(WorkspaceManager._normalize_patch_mode(0o100644, windows=True), 0o666)
+        self.assertEqual(WorkspaceManager._normalize_patch_mode(0o100444, windows=True), 0o444)
+        expected_new_mode = 0o666 if os.name == "nt" else 0o644
+        self.assertEqual(WorkspaceManager._new_patch_mode(), expected_new_mode)
 
     def test_workspace_resolver_rejects_symlink_aliases_inside_approved_root(self):
         root = self.root / "symlink-workspace"

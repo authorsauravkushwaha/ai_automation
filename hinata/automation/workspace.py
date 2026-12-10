@@ -665,12 +665,26 @@ class WorkspaceManager:
         return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
     @staticmethod
+    def _normalize_patch_mode(value: int, *, windows: bool | None = None) -> int:
+        """Normalize modes to platform capabilities (Windows exposes read-only only)."""
+        mode = stat.S_IMODE(value)
+        if windows is None:
+            windows = os.name == "nt"
+        if windows:
+            return 0o666 if mode & stat.S_IWRITE else 0o444
+        return mode
+
+    @staticmethod
+    def _new_patch_mode() -> int:
+        return WorkspaceManager._normalize_patch_mode(0o644)
+
+    @staticmethod
     def _stored_patch_mode(value: Any, *, default: int | None = None) -> int | None:
         if value is None:
-            return default
+            return WorkspaceManager._normalize_patch_mode(default) if default is not None else None
         if type(value) is not int or not 0 <= value <= 0o7777:
             raise AutomationError("Patch manifest contains an invalid file mode")
-        return stat.S_IMODE(value)
+        return WorkspaceManager._normalize_patch_mode(value)
 
     @staticmethod
     def _patch_target_text(
@@ -697,7 +711,7 @@ class WorkspaceManager:
             raise AutomationError(f"Could not read patch target {rel}: {exc}") from exc
         if WorkspaceManager._patch_text_digest(content) != expected_sha256:
             raise AutomationError(f"Conflict: {rel} changed on disk since the patch checkpoint")
-        if expected_mode is not None and stat.S_IMODE(target.stat().st_mode) != expected_mode:
+        if expected_mode is not None and WorkspaceManager._normalize_patch_mode(target.stat().st_mode) != expected_mode:
             raise AutomationError(f"Conflict: {rel} permissions changed on disk since the patch checkpoint")
         return content
 
@@ -718,7 +732,7 @@ class WorkspaceManager:
                 os.fsync(stream.fileno())
             # mkstemp uses 0600. Preserve an existing target's mode, or use the
             # normal non-executable text-file mode for a new source file.
-            os.chmod(staged, mode if mode is not None else 0o644)
+            os.chmod(staged, mode if mode is not None else WorkspaceManager._new_patch_mode())
         except BaseException:
             staged.unlink(missing_ok=True)
             raise
@@ -916,7 +930,7 @@ class WorkspaceManager:
         existed = target.exists()
         if existed and not target.is_file():
             raise AutomationError("Patch target must be a regular file")
-        target_mode = stat.S_IMODE(target.stat().st_mode) if existed else 0o644
+        target_mode = self._normalize_patch_mode(target.stat().st_mode) if existed else self._new_patch_mode()
         if existed and target.stat().st_size > MAX_PATCH_BYTES:
             raise AutomationError("Original file exceeds the patch pre-image byte limit")
         old_content = target.read_text(encoding="utf-8") if existed else ""
@@ -1011,7 +1025,11 @@ class WorkspaceManager:
             if self._patch_text_digest(new_content) != str(entry.get("new_sha256", "")):
                 raise AutomationError(f"Patch content digest is inconsistent for {rel}")
             target = self._resolve_in_workspace(ws_root, rel, must_exist=False)
-            live_mode = stat.S_IMODE(target.stat().st_mode) if existed and target.exists() else 0o644
+            live_mode = (
+                self._normalize_patch_mode(target.stat().st_mode)
+                if existed and target.exists()
+                else self._new_patch_mode()
+            )
             post_mode = self._stored_patch_mode(entry.get("mode"), default=live_mode)
             backup_mode = self._stored_patch_mode(
                 backup.get("mode"), default=post_mode if existed else None
@@ -1133,7 +1151,7 @@ class WorkspaceManager:
             )
             if post_mode is None and backup_mode is not None:
                 post_mode = backup_mode
-            live_mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else None
+            live_mode = self._normalize_patch_mode(target.stat().st_mode) if target.exists() else None
             if post_mode is None:
                 post_mode = live_mode
             if existed and backup_mode is None:
@@ -1397,7 +1415,7 @@ class WorkspaceManager:
             existed = target.is_file()
             if target.exists() and not existed:
                 raise AutomationError(f"Patch target '{rel}' must be a regular file")
-            target_mode = stat.S_IMODE(target.stat().st_mode) if existed else 0o644
+            target_mode = self._normalize_patch_mode(target.stat().st_mode) if existed else self._new_patch_mode()
             if existed and target.stat().st_size > MAX_PATCH_BYTES:
                 raise AutomationError(f"Original file '{rel}' exceeds the patch pre-image byte limit")
             old_content = target.read_text(encoding="utf-8") if existed else ""
