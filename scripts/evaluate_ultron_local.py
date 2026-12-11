@@ -71,6 +71,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=ROOT / "eval-results/ultron-local.json")
     parser.add_argument("--repeat", type=int, choices=range(1, 6), default=2)
     parser.add_argument("--list-cases", action="store_true")
+    parser.add_argument("--mock", action="store_true", help="Run harness self-test with a deterministic mock responder (NOT a model-quality result)")
     parser.add_argument("--min-ultra-accuracy", type=float, default=0.0)
     parser.add_argument("--max-regressions", type=int, default=None)
     args = parser.parse_args()
@@ -81,22 +82,76 @@ def main() -> int:
     if args.list_cases:
         print(json.dumps(corpus, indent=2, ensure_ascii=False))
         return 0
-    if not args.model:
-        parser.error("--model is required; this tool never selects/downloads a model for you")
-    config = OllamaConfig(host=args.host, model=args.model, reviewer_model=args.model,
-                          auto_start=False, auto_pull=False, temperature=0, max_tokens=512)
-    config.validate()
-    llm = LLMManager(config)
-    installed = llm.list_models()
-    expected = args.model if ":" in args.model else args.model + ":latest"
-    if not any(item.get("name") in {args.model, expected} for item in installed):
-        parser.error("Requested model is not installed; prepare it separately and rerun")
-    # Explicitly disable connect/retry auto-start inside ThinkingEngine's adapter too.
-    class LocalOnly:
-        def chat(self, *positional: Any, **kwargs: Any) -> str:
-            kwargs.update(connect=False, pull_missing=False)
-            return llm.chat(*positional, **kwargs)
-    adapter = LocalOnly()
+    if args.mock:
+        # Harness self-test only. This does NOT measure real model quality.
+        model_name = args.model or "mock-deterministic-harness"
+        installed = [{"name": model_name, "mock": True}]
+
+        class MockAdapter:
+            def chat(self, messages: list[dict[str, str]], system: str = "", **kwargs: Any) -> str:
+                user = messages[-1]["content"] if messages else ""
+                # Extract the embedded question/prompt payload.
+                prompt = user
+                try:
+                    payload = json.loads(user)
+                    if isinstance(payload, dict) and "question" in payload:
+                        prompt = str(payload["question"])
+                    elif isinstance(payload, dict) and "prompt" in payload:
+                        prompt = str(payload["prompt"])
+                except Exception:
+                    pass
+                lower = prompt.casefold()
+                # Minimal deterministic answers for harness verification.
+                if "17 multiplied by 23" in lower:
+                    return "391"
+                if "launch year" in lower or "অনুমোদিত বছর" in prompt:
+                    return "2026"
+                if "unique colors" in lower:
+                    return "3"
+                if "what room is the meeting in" in lower and "birch" in lower:
+                    return "Birch"
+                if "if evidence does not specify" in lower or "return only unknown" in lower:
+                    return "UNKNOWN"
+                if "is the release approved" in lower and "not approved" in lower:
+                    return "NO"
+                if "extract the room field" in lower:
+                    return "Birch"
+                # Generic fallback: return first number found or UNKNOWN.
+                m = re.search(r"\b(\d{1,6})\b", prompt)
+                return m.group(1) if m else "UNKNOWN"
+
+        adapter = MockAdapter()
+        llm = None
+    else:
+        if not args.model:
+            parser.error("--model is required; this tool never selects/downloads a model for you")
+        config = OllamaConfig(host=args.host, model=args.model, reviewer_model=args.model,
+                              auto_start=False, auto_pull=False, temperature=0, max_tokens=512)
+        config.validate()
+        llm = LLMManager(config)
+        try:
+            installed = llm.list_models()
+        except Exception as exc:
+            print(json.dumps({
+                "status": "not_run",
+                "reason": "local_model_unavailable",
+                "model": args.model,
+                "host": args.host,
+                "error": str(exc),
+                "corpus": str(args.corpus),
+                "corpus_sha256": hashlib.sha256(raw).hexdigest(),
+                "note": "No local Ollama/model was reachable. This is not a model-quality result.",
+            }, indent=2))
+            return 2
+        expected = args.model if ":" in args.model else args.model + ":latest"
+        if not any(item.get("name") in {args.model, expected} for item in installed):
+            parser.error("Requested model is not installed; prepare it separately and rerun")
+        # Explicitly disable connect/retry auto-start inside ThinkingEngine's adapter too.
+        class LocalOnly:
+            def chat(self, *positional: Any, **kwargs: Any) -> str:
+                kwargs.update(connect=False, pull_missing=False)
+                return llm.chat(*positional, **kwargs)
+        adapter = LocalOnly()
     results = []
     for repeat in range(args.repeat):
         for index, case in enumerate(corpus["cases"]):
@@ -116,8 +171,9 @@ def main() -> int:
                         record["draft"] = answer
                         return answer
                     result = engine.think(case["prompt"], budget=budget, draft_fn=draft)
+                    model_identity = llm.last_model_identity if llm is not None else (args.model or "mock-deterministic-harness")
                     record.update(answer=result.text, passed=bool(re.fullmatch(case["answer_pattern"], result.text.strip())),
-                                  trace=result.trace.to_dict(), model_identity=llm.last_model_identity)
+                                  trace=result.trace.to_dict(), model_identity=model_identity)
                 except Exception as exc:
                     record.update(passed=False, error=type(exc).__name__ + ": " + str(exc)[:300])
                 finally:
@@ -132,10 +188,16 @@ def main() -> int:
                           "quality_gate": {"min_ultra_accuracy": args.min_ultra_accuracy,
                                            "max_regressions": args.max_regressions},
                           "note": "Exact-answer rubric, counterbalanced cold/warm order; no general quality claim. Token use is estimated; model RSS not measured."}
+                if args.mock:
+                    report["mode"] = "mock_harness_self_test"
+                    report["note"] = ("MOCK HARNESS SELF-TEST ONLY. This uses a deterministic mock responder, not a real LLM. "
+                                       "It verifies the eval harness/scoring/report pipeline, NOT model quality.")
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 temporary = args.output.with_suffix(args.output.suffix + ".tmp")
                 temporary.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
                 temporary.replace(args.output)
+    if args.mock:
+        print("MODE: MOCK HARNESS SELF-TEST (not a real model-quality result)")
     for mode in ("off", "ultra"):
         subset = [row for row in results if row["mode"] == mode]
         print(f"{mode}: {sum(row['passed'] for row in subset)}/{len(subset)} exact matches; median {statistics.median(row['seconds'] for row in subset):.2f}s")

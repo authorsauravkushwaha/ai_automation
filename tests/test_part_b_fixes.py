@@ -75,7 +75,7 @@ class ToolDispatchSplitTests(unittest.TestCase):
     def test_handlers_exist_for_every_domain_and_are_bounded(self) -> None:
         expected = {
             "_handle_automation", "_handle_files", "_handle_web", "_handle_identity",
-            "_handle_knowledge", "_handle_memory", "_handle_system", "_handle_media",
+            "_handle_knowledge", "_handle_memory", "_handle_system", "_handle_help", "_handle_media",
             "_handle_workspace", "_handle_checks", "_handle_research",
             "_handle_communications", "_handle_devtools",
         }

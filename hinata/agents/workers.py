@@ -112,6 +112,7 @@ WORKERS = MappingProxyType({
                 "type_text",
                 "volume",
                 "system_info",
+                "help",
                 "hardware_profile",
                 "ai_fleet_profile",
                 "generate_image",

@@ -339,7 +339,7 @@ async function loadHistory() {
     const { status, payload } = await api("api/history");
     if (status !== 200 || !Array.isArray(payload)) return;
     if (payload.length === 0) {
-      makeNotice("New local session. Try “system info”, or type a request below.");
+      makeNotice("New local session. Try “help” for commands, or run the hero workflow: index sample docs → search docs (no model needed).");
       return;
     }
     for (const row of payload) {

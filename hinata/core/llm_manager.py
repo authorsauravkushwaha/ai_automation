@@ -871,7 +871,7 @@ class LLMManager:
                 "read_clipboard", "write_clipboard", "capture_screen", "send_hotkey", "scroll_window",
             },
             "system": {
-                "system_info", "hardware_profile", "ai_fleet_profile", "list_processes",
+                "system_info", "help", "hardware_profile", "ai_fleet_profile", "list_processes",
                 "process_search", "volume", "health_check", "network_diag", "backup_create", "quick_cleanup",
             },
             "visual": {"generate_image"},

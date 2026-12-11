@@ -1,0 +1,20 @@
+# Minimal HINATA config.
+# Copy to config.toml (or ~/.hinata/config.toml) and adjust as needed.
+
+[ollama]
+# Local model chat via Ollama. Set enabled=false if you only want --no-llm mode.
+enabled = true
+host = "http://127.0.0.1:11434"
+model = "qwen2.5:0.5b-instruct-q4_K_M"
+auto_start = true
+auto_pull = false
+
+[security]
+# Keep this false unless you intentionally want to block web features.
+strict_offline = false
+# Disable if you do not want web search/fetch tools.
+web_search_enabled = true
+
+[personality]
+default_mode = "friend"
+# user_name = "Your Name"

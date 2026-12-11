@@ -32,6 +32,14 @@ class IntentParser:
             return self._action("set_owner_name", {"name": match.group(1).strip()}, text)
         if re.fullmatch(r"(?:what is|what's|tell me)\s+(?:my|our)\s+name", stripped, re.IGNORECASE):
             return self._action("owner_name", {}, text)
+        if re.fullmatch(
+            r"(?:help|commands|\?|capabilities|about(?:\s+hinata)?|show\s+help|show\s+commands|"
+            r"what\s+can\s+you\s+do(?:\s+offline)?(?:\s+for\s+me)?\??|"
+            r"what\s+are\s+your\s+(?:capabilities|commands)\??)",
+            stripped,
+            re.IGNORECASE,
+        ):
+            return self._action("help", {}, text)
         browser_search = _BROWSER_FIRST_SEARCH.fullmatch(stripped)
         if browser_search:
             verb, browser, query = browser_search.groups()

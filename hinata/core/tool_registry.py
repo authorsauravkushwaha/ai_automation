@@ -76,6 +76,7 @@ DEFAULT_MANIFESTS: tuple[ToolManifest, ...] = (
     ToolManifest("type_text", "1.1", "Focus-verified text typing into active Windows window", "ui_focus", "medium", "non_idempotent", False, 20.0),
     ToolManifest("volume", "1.0", "Adjust or mute Windows audio output", "ui_focus", "low", "idempotent", False, 10.0),
     ToolManifest("system_info", "1.0", "Read OS, CPU, RAM, and disk snapshot", "read_only", "low", "idempotent", True, 10.0),
+    ToolManifest("help", "1.0", "Show local capabilities, commands, and next steps", "read_only", "low", "idempotent", True, 5.0),
     ToolManifest("ai_fleet_profile", "1.0", "Recommend local multi-AI fleet for detected RAM and VRAM", "read_only", "low", "idempotent", True, 10.0),
     ToolManifest("generate_image", "1.0", "Create owner-approved image inside permitted folders", "local_write", "medium", "non_idempotent", False, 90.0),
     ToolManifest("build_project", "1.0", "Generate owner-approved project and run resource-bounded verification", "local_write", "medium", "non_idempotent", False, 180.0),

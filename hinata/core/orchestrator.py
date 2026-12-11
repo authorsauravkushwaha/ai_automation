@@ -404,7 +404,7 @@ class Orchestrator:
                 return AssistantResponse(f"Invalid compound command: {exc}", False, "invalid")
             parallel_safe = {
                 "web_search", "fetch_webpage", "list_installed_apps", "open_application",
-                "system_info", "hardware_profile", "ai_fleet_profile",
+                "system_info", "help", "hardware_profile", "ai_fleet_profile",
                 "knowledge_list", "knowledge_search", "knowledge_hybrid_search", "knowledge_answer",
                 "memory_search", "owner_name", "search_files", "search_file_content", "list_directory",
                 "health_check", "network_diag", "analyze_storage", "find_duplicates",
@@ -706,9 +706,34 @@ class Orchestrator:
                 return response
 
             if action is None:
+                # No-model smart fallback: if the user asked a question and we have
+                # indexed local knowledge, try a grounded extractive answer.
+                if not self.llm_enabled and self.knowledge is not None:
+                    q = cleaned.strip()
+                    looks_like_question = (
+                        q.endswith("?")
+                        or re.match(r"(?i)^(what|who|when|where|why|how|which|summarize|explain|tell me|show me)\b", q)
+                    )
+                    if looks_like_question:
+                        try:
+                            matches = self.knowledge.search(q, limit=5)
+                        except Exception:
+                            matches = []
+                        if matches:
+                            result = self._answer_knowledge_local(q, matches)
+                            response = AssistantResponse(
+                                result.message,
+                                True,
+                                "completed",
+                                data=result.data,
+                            )
+                            self.tracer.update_run(run_id, state="SUCCEEDED", summary="No-model knowledge fallback answer")
+                            self.memory.add_message("assistant", response.text, source)
+                            return response
+
                 response = AssistantResponse(
-                    "I need a clearer request. Try 'open notepad', 'create folder Projects', "
-                    "'volume up', 'system info', or enable Ollama for natural-language chat.",
+                    "I need a clearer request. Try 'help', 'system info', 'index folder Documents/hinata-sample-workspace', "
+                    "'search knowledge for ...', or enable Ollama for natural-language chat.",
                     True,
                     "clarification",
                 )
@@ -1724,6 +1749,108 @@ class Orchestrator:
             return copy_args
         return dict(action.arguments)
 
+    def _answer_knowledge_local(self, query: str, matches: list[dict[str, Any]]) -> ActionResult:
+        if not matches:
+            return ActionResult(
+                "knowledge_answer",
+                True,
+                "No matching indexed passages found. Index a document/folder first, then try again.\n"
+                "Tip: index folder Documents/hinata-sample-workspace",
+                {"matches": [], "mode": "local_search_fallback"},
+            )
+
+        _stop = {
+            "a","an","the","is","are","was","were","be","been","being","to","of","in","for","on","at","by","with",
+            "and","or","but","it","its","this","that","these","those","what","which","who","whom","how","when","where","why",
+            "do","does","did","can","could","should","would","will","may","i","me","my","we","our","you","your",
+        }
+        raw_terms = list(dict.fromkeys(re.findall(r"\w+", query.casefold())))
+        terms = [t for t in raw_terms if t not in _stop]
+        if not terms:
+            terms = raw_terms
+
+        def _best_sentences(text: str, limit: int = 3) -> list[str]:
+            # Prefer bullet/line units; fall back to sentence-ish splits.
+            candidates = [ln.strip() for ln in text.splitlines() if ln.strip()]
+            if len(candidates) <= 1:
+                candidates = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+            scored: list[tuple[int, int, int, int, int, str]] = []
+            for idx, cand in enumerate(candidates):
+                low = cand.casefold()
+                words = set(re.findall(r"\w+", low))
+                matched = sum(
+                    1 for t in terms
+                    if any(t == w or (len(t) >= 4 and (w.startswith(t) or t.startswith(w))) for w in words)
+                )
+                freq = sum(low.count(t) for t in terms)
+                if not matched:
+                    continue
+                # Prefer content lines over headings; prefer lines with more signal.
+                is_heading = 1 if re.match(r"^#{1,6}\s+", cand) else 0
+                is_noise = 1 if len(words) < 3 else 0
+                has_number = 1 if re.search(r"\d", cand) else 0
+                scored.append((matched, freq, is_heading, is_noise, -has_number, idx, cand))
+            # Sort by matched desc, freq desc, prefer non-heading, prefer non-noise, prefer numbers, then original order.
+            scored.sort(key=lambda x: (-x[0], -x[1], x[2], x[3], x[4], x[5]))
+            picked: list[str] = []
+            seen: set[str] = set()
+            for *_, cand in scored:
+                key = " ".join(cand.split()).casefold()
+                if key in seen:
+                    continue
+                seen.add(key)
+                clean = " ".join(cand.split())
+                if clean.startswith("#"):
+                    clean = clean.lstrip("#").strip()
+                    # Skip bare headings when we have better content candidates.
+                    if len(scored) > 1:
+                        continue
+                picked.append(clean)
+                if len(picked) >= limit:
+                    break
+            return picked[:limit]
+
+        top = matches[:3]
+        best = _best_sentences(top[0]["excerpt"], limit=3)
+        lines = [
+            "Grounded local answer (no model configured — extractive, cited):",
+            "",
+        ]
+        if best:
+            lines.append("Best match:")
+            for s in best:
+                if len(s) > 300:
+                    s = s[:297] + "..."
+                bullet = s[2:].strip() if s.startswith("- ") else s
+                lines.append(f"- {bullet}")
+            lines.append("")
+
+        lines.append("Cited excerpts:")
+        for i, item in enumerate(top, 1):
+            excerpt = " ".join(item["excerpt"].split())
+            if len(excerpt) > 420:
+                excerpt = excerpt[:417] + "..."
+            location = f"{item['path']} chunk {item['chunk']}"
+            if item.get("page"):
+                location += f" (page {item['page']})"
+            if item.get("section"):
+                location += f" [{item['section']}]"
+            lines.append(f"[{i}] {location}")
+            lines.append(excerpt)
+            lines.append("")
+        lines.append("Sources:")
+        for i, item in enumerate(top, 1):
+            lines.append(f"[{i}] {item['path']} (chunk {item['chunk']})")
+        lines.append("")
+        lines.append("Note: this is a local extractive answer (no LLM synthesis). "
+                     "For a synthesized answer, configure a local model and retry.")
+        return ActionResult(
+            "knowledge_answer",
+            True,
+            "\n".join(lines).strip(),
+            {"matches": matches, "mode": "local_search_fallback"},
+        )
+
     def _answer_knowledge(self, query: str, matches: list[dict[str, Any]]) -> ActionResult:
         if not matches:
             return ActionResult(
@@ -1952,6 +2079,8 @@ class Orchestrator:
             return self._handle_automation(action, tool, args)
         if tool == "system_info":
             return self._handle_system(action, tool, args)
+        if tool == "help":
+            return self._handle_help(action)
         if tool == "ai_fleet_profile":
             return self._handle_system(action, tool, args)
         if tool == "generate_image":
@@ -2604,7 +2733,7 @@ class Orchestrator:
             if self.knowledge is None:
                 raise AutomationError("Local knowledge index is unavailable")
             if (
-                tool in {"knowledge_index_semantic", "knowledge_semantic_search", "knowledge_answer"}
+                tool in {"knowledge_index_semantic", "knowledge_semantic_search"}
                 and not self.llm_enabled
             ):
                 raise AutomationError(
@@ -2652,15 +2781,28 @@ class Orchestrator:
                 matches = self.knowledge.hybrid_search(args["query"], args.get("limit", 5))
             elif tool == "knowledge_search":
                 matches = self.knowledge.search(args["query"], args.get("limit", 5))
+            elif tool == "knowledge_answer":
+                if self.llm_enabled:
+                    matches = self.knowledge.semantic_search(args["query"], args.get("limit", 3))
+                    return self._answer_knowledge(args["query"], matches)
+                # No-model fallback: grounded lexical excerpts with citations.
+                matches = self.knowledge.search(args["query"], args.get("limit", 5))
+                return self._answer_knowledge_local(args["query"], matches)
             else:
-                matches = self.knowledge.semantic_search(
-                    args["query"], args.get("limit", 3 if tool == "knowledge_answer" else 5)
-                )
-            if tool == "knowledge_answer":
-                return self._answer_knowledge(args["query"], matches)
-            message = "\n\n".join(
-                f"[{item['path']} chunk {item['chunk']}]\n{item['excerpt']}" for item in matches
-            )
+                matches = self.knowledge.semantic_search(args["query"], args.get("limit", 5))
+            def _format_match(item: dict[str, Any]) -> str:
+                header = f"[{item['path']} chunk {item['chunk']}"
+                if item.get("page"):
+                    header += f" page {item['page']}"
+                if item.get("section"):
+                    header += f" section: {item['section']}"
+                if item.get("line_start"):
+                    line_end = item.get("line_end") or item["line_start"]
+                    header += f" lines {item['line_start']}-{line_end}"
+                header += "]"
+                return f"{header}\n{item['excerpt']}"
+
+            message = "\n\n".join(_format_match(item) for item in matches)
             return ActionResult(
                 tool, True, message or "No matching indexed passages found.", {"matches": matches}
             )
@@ -2726,6 +2868,42 @@ class Orchestrator:
         raise AutomationError(f"No executor is registered for {tool}")
 
     # ------------------------------------------------------------------ system
+    def _handle_help(self, action: ActionRequest) -> ActionResult:
+        lines = [
+            "HINATA (local-first assistant) — what you can do right now:",
+            "",
+            "No model needed (deterministic):",
+            "  - system info",
+            "  - health check",
+            "  - open folder Documents / list directory Documents",
+            "  - search files for report in Documents",
+            "  - remember that my editor is VS Code",
+            "  - list preferences / search memory for editor",
+            "  - index folder Documents/hinata-sample-workspace",
+            "  - search knowledge for backup retention policy",
+            "  - list knowledge",
+            "",
+            "Hero workflow (no model): local docs search with citations",
+            "  1) copy examples/sample_workspace to ~/Documents/hinata-sample-workspace",
+            "  2) index folder Documents/hinata-sample-workspace",
+            "  3) search knowledge for backup retention policy",
+            "  4) or just ask: what is the backup policy?  (no-model grounded fallback)",
+            "",
+            "With a local model (Ollama):",
+            "  - ask natural questions: hinata ask \"summarize this project\"",
+            "  - ask knowledge what is the backup policy?  (model-synthesized answer)",
+            "",
+            "Useful commands:",
+            "  - python -m hinata --no-llm          (deterministic mode)",
+            "  - python -m hinata web --open         (local web UI)",
+            "  - python -m hinata doctor             (diagnose setup)",
+            "  - python -m hinata status             (JSON status)",
+            "",
+            "Notes: side effects require approval; local data stays on your machine by default. "
+            "See docs/QUICKSTART.md and docs/DEMO.md.",
+        ]
+        return ActionResult(action.tool, True, "\n".join(lines), {"mode": "deterministic"})
+
     def _handle_system(self, action: ActionRequest, tool: str, args: dict[str, Any]) -> ActionResult:
         if tool == "system_info":
             data = self.system.snapshot()

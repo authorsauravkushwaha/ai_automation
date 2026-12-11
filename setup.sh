@@ -1,30 +1,55 @@
 #!/usr/bin/env bash
-# Portable core setup for development/non-Windows diagnostics.
-# Windows 11 users should run setup.cmd -Run instead.
-set -euo pipefail
-cd "$(dirname "$0")"
-PYTHON="${PYTHON:-python3}"
-"$PYTHON" -c 'import sys; assert sys.version_info >= (3, 11), "Python 3.11+ is required"'
-if [[ ! -x .venv/bin/python ]]; then
-  "$PYTHON" -m venv .venv
-fi
-.venv/bin/python -m pip install --prefer-binary --timeout 120 --retries 5 --upgrade pip setuptools wheel
-.venv/bin/python -m pip install --prefer-binary --timeout 120 --retries 5 -e .
-[[ -f config.toml ]] || cp config.example.toml config.toml
-if [[ -t 0 ]]; then
-  printf 'What name should HINATA use for you? (optional): '
-  IFS= read -r OWNER_NAME || OWNER_NAME=""
-  if [[ -n "${OWNER_NAME//[[:space:]]/}" ]]; then
-    .venv/bin/python -m hinata setup-owner --name "$OWNER_NAME"
-  fi
-else
-  echo "Non-interactive setup: you can set your name later in HINATA Settings."
-fi
-QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}" .venv/bin/python scripts/run_tests.py
-.venv/bin/python -m hinata --no-llm ask system info
-cat <<'EOF'
+# HINATA local setup helper (Linux/macOS).
+# Safe by default: creates a venv, installs HINATA, and prints next steps.
+# It does NOT download models.
 
-HINATA core setup passed.
-Run: .venv/bin/python -m hinata --no-llm
-Ollama and voice/desktop extras are separate on non-Windows development systems.
-EOF
+set -euo pipefail
+
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+VENV_DIR="${VENV_DIR:-.venv}"
+INSTALL_EXTRAS="${INSTALL_EXTRAS:-}"   # e.g. "gui,dev" or "dev"
+
+if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+  echo "Error: $PYTHON_BIN not found. Install Python 3.11+ and retry."
+  exit 1
+fi
+
+echo "==> HINATA setup"
+echo "    Python: $($PYTHON_BIN --version 2>&1)"
+echo "    Venv:   $VENV_DIR"
+
+if [ ! -d "$VENV_DIR" ]; then
+  echo "==> Creating virtual environment"
+  "$PYTHON_BIN" -m venv "$VENV_DIR"
+fi
+
+# shellcheck disable=SC1090
+source "$VENV_DIR/bin/activate"
+
+echo "==> Upgrading pip"
+python -m pip install --upgrade pip >/dev/null
+
+if [ -n "$INSTALL_EXTRAS" ]; then
+  echo "==> Installing HINATA with extras: [$INSTALL_EXTRAS]"
+  python -m pip install -e ".[$INSTALL_EXTRAS]"
+else
+  echo "==> Installing HINATA (core)"
+  python -m pip install -e .
+fi
+
+echo
+echo "Setup complete."
+echo
+echo "Next steps:"
+echo "  source $VENV_DIR/bin/activate"
+echo "  python -m hinata --version"
+echo "  python -m hinata doctor"
+echo "  python -m hinata --no-llm          # fastest smoke test (no model)"
+echo "  python -m hinata web --open        # local web UI"
+echo
+echo "Optional:"
+echo "  Install Ollama and pull a model for local chat:"
+echo "    ollama pull qwen2.5:0.5b-instruct-q4_K_M"
+echo "  Then run: python -m hinata"
+echo
+echo "For Windows setup, use setup.cmd / setup.ps1."

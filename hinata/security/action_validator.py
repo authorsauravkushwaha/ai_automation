@@ -104,6 +104,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         },
     },
     "system_info": {"required": [], "properties": {}},
+    "help": {"required": [], "properties": {}},
     "hardware_profile": {"required": [], "properties": {}},
     "ai_fleet_profile": {"required": [], "properties": {}},
     "generate_image": {

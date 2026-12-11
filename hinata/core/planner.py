@@ -45,6 +45,7 @@ PLAN_SAFE_TOOLS = frozenset(
         "compare_files",
         "volume",
         "system_info",
+        "help",
         "hardware_profile",
         "ai_fleet_profile",
         "memory_search",
@@ -740,7 +741,7 @@ class Planner:
             return "research"
         if tool in {"memory_search", "remember_preference", "list_preferences", "clear_memory"}:
             return "memory"
-        if tool in {"system_info", "hardware_profile"}:
+        if tool in {"system_info", "help", "hardware_profile"}:
             return "system_monitor"
         return "execution"
 

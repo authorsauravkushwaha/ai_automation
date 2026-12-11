@@ -444,6 +444,7 @@ def default_agent_manifests() -> tuple[AgentManifest, ...]:
                     "type_text",
                     "volume",
                     "system_info",
+                    "help",
                     "hardware_profile",
                     "ai_fleet_profile",
                     "generate_image",
@@ -506,7 +507,7 @@ def default_agent_manifests() -> tuple[AgentManifest, ...]:
             system_prompt="Inspect hardware and runtime metrics and recommend conservative laptop-safe profiles without altering security policy.",
             model_role="none",
             allowed_tools=frozenset(
-                {"system_info", "hardware_profile", "executive_briefing", "list_processes", "list_windows"}
+                {"system_info", "help", "hardware_profile", "executive_briefing", "list_processes", "list_windows"}
             ),
             max_risk_tier="low",
             readable_memory_namespaces=frozenset(),
