@@ -1,0 +1,17 @@
+{
+  "status": "not_run",
+  "reason": "local_model_unavailable",
+  "date_utc": "2026-12-11",
+  "environment": {
+    "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+    "python": "3.11.2",
+    "machine": "x86_64"
+  },
+  "model": "qwen2.5:0.5b-instruct-q4_K_M",
+  "host": "http://127.0.0.1:11434",
+  "corpus": "evals/ultron-local-v1.json",
+  "corpus_sha256": "2fbd4ab457b062c9566a3a7e4e83fe3820fecf2bb76f66cd8d96478b8b1e94df",
+  "command": "python scripts/evaluate_ultron_local.py --model qwen2.5:0.5b-instruct-q4_K_M --corpus evals/ultron-local-v1.json --repeat 2 --max-regressions 0 --min-ultra-accuracy 1.0",
+  "error": "Cannot reach local Ollama at http://127.0.0.1:11434: <urlopen error [Errno 111] Connection refused>",
+  "note": "No local Ollama/model was reachable in this environment. This is NOT a model-quality result. Run the command above on a machine with the pinned model preloaded."
+}

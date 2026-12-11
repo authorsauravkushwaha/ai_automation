@@ -1,0 +1,30 @@
+name: UX / first-run feedback
+description: Share where HINATA was confusing, slow, or hard to evaluate
+labels: [feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is for usability feedback (docs, setup, CLI/web UI, confusing behavior).
+        Please do not include private data.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What were you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: friction
+    attributes:
+      label: What was confusing or frustrating?
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would have made it easier?
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python version, HINATA version/commit, and whether you used CLI/web GUI.

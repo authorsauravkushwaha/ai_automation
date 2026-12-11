@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-label="HINATA web UI preview illustration">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="100%" stop-color="#1a1f35"/>
+    </linearGradient>
+    <linearGradient id="orb" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#a8f0ff"/>
+      <stop offset="45%" stop-color="#38b4f6"/>
+      <stop offset="100%" stop-color="#845cfa"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="760" rx="24" fill="url(#bg)"/>
+  <circle cx="170" cy="120" r="110" fill="#5b7cff" opacity="0.12"/>
+  <circle cx="1030" cy="180" r="140" fill="#845cfa" opacity="0.10"/>
+  <circle cx="980" cy="620" r="120" fill="#38b4f6" opacity="0.08"/>
+
+  <!-- top bar -->
+  <rect x="60" y="36" width="1080" height="78" rx="18" fill="#141a2d" stroke="#2a3354" filter="url(#shadow)"/>
+  <circle cx="102" cy="75" r="20" fill="url(#orb)"/>
+  <ellipse cx="95" cy="68" rx="7" ry="4" fill="white" opacity="0.55"/>
+  <text x="132" y="70" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" fill="#eef3ff">HINATA</text>
+  <text x="132" y="92" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#9aa7c7">Your files · your models · your machine</text>
+  <rect x="760" y="56" width="120" height="34" rx="17" fill="#123223" stroke="#2a7a52"/>
+  <text x="785" y="78" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#7ee0a3">● LOCAL ONLY</text>
+  <rect x="890" y="56" width="120" height="34" rx="17" fill="#1a223a" stroke="#3a476f"/>
+  <text x="912" y="78" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#c9d5f0">model: off</text>
+  <rect x="1020" y="56" width="90" height="34" rx="10" fill="#1a223a" stroke="#3a476f"/>
+  <text x="1035" y="78" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#c9d5f0">Think: Off</text>
+
+  <!-- chat area -->
+  <rect x="60" y="132" width="1080" height="420" rx="20" fill="#12182a" stroke="#2a3354" filter="url(#shadow)"/>
+  <text x="96" y="174" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#8fa0c6">Local session · loopback web UI</text>
+
+  <!-- user message -->
+  <rect x="610" y="200" width="490" height="58" rx="16" fill="#28406e" stroke="#3d5ea6"/>
+  <text x="634" y="235" font-family="Arial, Helvetica, sans-serif" font-size="18" fill="#eef3ff">search knowledge for backup retention policy</text>
+
+  <!-- assistant message -->
+  <rect x="100" y="290" width="760" height="210" rx="16" fill="#182038" stroke="#33406a"/>
+  <text x="124" y="324" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#9fd7ff">HINATA</text>
+  <text x="124" y="352" font-family="Consolas, 'Courier New', monospace" font-size="15" fill="#dbe6ff">[backup_policy.md chunk 1]  (top match)</text>
+  <text x="124" y="378" font-family="Consolas, 'Courier New', monospace" font-size="15" fill="#dbe6ff"># Backup Policy</text>
+  <text x="124" y="404" font-family="Consolas, 'Courier New', monospace" font-size="15" fill="#dbe6ff">- Daily backups are kept for 14 days.</text>
+  <text x="124" y="430" font-family="Consolas, 'Courier New', monospace" font-size="15" fill="#dbe6ff">- Weekly backups are kept for 8 weeks.</text>
+  <text x="124" y="462" font-family="Consolas, 'Courier New', monospace" font-size="15" fill="#9fb0d8">Cited local source: Documents/sample_workspace/backup_policy.md</text>
+
+  <!-- chips / composer -->
+  <rect x="60" y="572" width="1080" height="148" rx="20" fill="#141a2d" stroke="#2a3354" filter="url(#shadow)"/>
+  <rect x="96" y="596" width="118" height="32" rx="16" fill="#1d2742" stroke="#3a476f"/>
+  <text x="114" y="617" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#d6e2ff">help / commands</text>
+  <rect x="224" y="596" width="90" height="32" rx="16" fill="#1d2742" stroke="#3a476f"/>
+  <text x="242" y="617" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#d6e2ff">system info</text>
+  <rect x="324" y="596" width="132" height="32" rx="16" fill="#1d2742" stroke="#3a476f"/>
+  <text x="342" y="617" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#d6e2ff">index sample docs</text>
+  <rect x="466" y="596" width="100" height="32" rx="16" fill="#1d2742" stroke="#3a476f"/>
+  <text x="486" y="617" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#d6e2ff">search docs</text>
+
+  <rect x="96" y="642" width="900" height="54" rx="14" fill="#0f1526" stroke="#3a476f"/>
+  <text x="122" y="675" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#7f8fb2">Ask HINATA…  (Enter to send, Shift+Enter for a new line)</text>
+  <rect x="1012" y="642" width="92" height="54" rx="14" fill="#4a78ff"/>
+  <text x="1036" y="675" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="white">Send ➤</text>
+
+  <text x="96" y="712" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#8fa0c6">Runs entirely on this machine · side effects always ask for approval · local session</text>
+
+  <text x="600" y="744" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#8fa0c6">Illustrative UI preview (static) — see docs/DEMO.md for the real terminal transcript.</text>
+</svg>

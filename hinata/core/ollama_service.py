@@ -16,6 +16,7 @@ import logging
 import math
 import os
 import shutil
+import sys
 import socket
 import subprocess
 import threading
@@ -48,10 +49,24 @@ NOT_INSTALLED = "not_installed"
 UNREACHABLE = "unreachable"
 DISABLED = "disabled"
 
-INSTALL_GUIDANCE = (
-    "Ollama is not installed. Install it from https://ollama.com/download/windows, "
-    "or run: winget install -e --id Ollama.Ollama"
-)
+def _install_guidance() -> str:
+    if os.name == "nt":
+        return (
+            "Ollama is not installed. Install it from https://ollama.com/download/windows, "
+            "or run: winget install -e --id Ollama.Ollama"
+        )
+    if sys.platform == "darwin":
+        return (
+            "Ollama is not installed. Install it from https://ollama.com/download/mac, "
+            "or run: brew install ollama"
+        )
+    return (
+        "Ollama is not installed. Install it from https://ollama.com/download/linux, "
+        "or run: curl -fsSL https://ollama.com/install.sh | sh"
+    )
+
+
+INSTALL_GUIDANCE = _install_guidance()
 MODEL_GUIDANCE = "Run 'hinata model pull' to download the configured local model."
 
 # Ollama's Windows installer registers these locations but only updates the user

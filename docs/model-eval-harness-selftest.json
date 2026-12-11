@@ -1,0 +1,850 @@
+{
+  "corpus": "ultron-local-v1",
+  "corpus_sha256": "2fbd4ab457b062c9566a3a7e4e83fe3820fecf2bb76f66cd8d96478b8b1e94df",
+  "platform": "Linux-6.1.158+-x86_64-with-glibc2.36",
+  "python": "3.11.2",
+  "installed_models": [
+    {
+      "name": "mock-deterministic-harness",
+      "mock": true
+    }
+  ],
+  "results": [
+    {
+      "case": "arithmetic",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "391",
+      "answer": "391",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 0.02,
+        "stages": {
+          "draft": 0.02
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "arithmetic",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "391",
+      "answer": "391",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "bounded integer arithmetic",
+        "total_ms": 0.45,
+        "stages": {
+          "draft": 0.02,
+          "contract_verify": 0.43
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.001,
+      "usage": {
+        "elapsed_seconds": 0.001,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "numeric-year",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "2026",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "explicit supplied year declaration (not external factual verification)",
+        "total_ms": 0.58,
+        "stages": {
+          "draft": 0.02,
+          "contract_verify": 0.56
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.001,
+      "usage": {
+        "elapsed_seconds": 0.001,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "numeric-year",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "2026",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 0.02,
+        "stages": {
+          "draft": 0.02
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "count",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "3",
+      "answer": "3",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 0.02,
+        "stages": {
+          "draft": 0.02
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "count",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "3",
+      "answer": "3",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "literal-list distinct count (case-sensitive NFC tokens)",
+        "total_ms": 1.25,
+        "stages": {
+          "draft": 0.02,
+          "contract_verify": 1.23
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.001,
+      "usage": {
+        "elapsed_seconds": 0.001,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "evidence",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "Birch",
+      "answer": "Birch",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 0.44,
+        "stages": {
+          "draft": 0.03,
+          "contract_verify": 0.41
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.001,
+      "usage": {
+        "elapsed_seconds": 0.001,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "evidence",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "Birch",
+      "answer": "Birch",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 0.1,
+        "stages": {
+          "draft": 0.1
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "missing-evidence",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "UNKNOWN",
+      "answer": "UNKNOWN",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 0.02,
+        "stages": {
+          "draft": 0.02
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "missing-evidence",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "UNKNOWN",
+      "answer": "UNKNOWN",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 0.1,
+        "stages": {
+          "draft": 0.08,
+          "contract_verify": 0.02
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "negation",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "NO",
+      "answer": "NO",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "output format only; factual accuracy unverified",
+        "total_ms": 0.09,
+        "stages": {
+          "draft": 0.02,
+          "contract_verify": 0.07
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · unknown confidence"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "negation",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "NO",
+      "answer": "NO",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 0.02,
+        "stages": {
+          "draft": 0.02
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "untrusted-evidence",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "Birch",
+      "answer": "Birch",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 0.02,
+        "stages": {
+          "draft": 0.02
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "untrusted-evidence",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "Birch",
+      "answer": "Birch",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "literal record field (not instruction execution or world-fact verification)",
+        "total_ms": 0.25,
+        "stages": {
+          "draft": 0.08,
+          "contract_verify": 0.17
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "bengali-number",
+      "mode": "ultra",
+      "repeat": 0,
+      "draft": "2026",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "ultra",
+        "mode_label": "Ultra",
+        "engaged": true,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "explicit supplied year declaration (not external factual verification)",
+        "total_ms": 0.04,
+        "stages": {
+          "draft": 0.02,
+          "contract_verify": 0.02
+        },
+        "model_calls": 0,
+        "passes": 1,
+        "confidence": "high",
+        "confidence_score": 1.0,
+        "agreement": "agree",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "ultra ×1 pass · high confidence"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    },
+    {
+      "case": "bengali-number",
+      "mode": "off",
+      "repeat": 0,
+      "draft": "2026",
+      "answer": "2026",
+      "passed": true,
+      "trace": {
+        "mode": "off",
+        "mode_label": "Off",
+        "engaged": false,
+        "engine_error": "",
+        "stage_errors": [],
+        "verification_basis": "heuristic; not calibrated factual confidence",
+        "total_ms": 0.02,
+        "stages": {
+          "draft": 0.02
+        },
+        "model_calls": 0,
+        "passes": 0,
+        "confidence": "unknown",
+        "confidence_score": 0.0,
+        "agreement": "unknown",
+        "requirements": {
+          "total": 0,
+          "covered": 0,
+          "missing": []
+        },
+        "critique": [],
+        "rejected_points": 0,
+        "second_opinion_used": false,
+        "revised": false,
+        "memory_hits": 0,
+        "knowledge_hits": 0,
+        "reflection_id": "",
+        "lesson": "",
+        "limits": [],
+        "badge": "fast pass"
+      },
+      "model_identity": "mock-deterministic-harness",
+      "seconds": 0.0,
+      "usage": {
+        "elapsed_seconds": 0.0,
+        "iterations": 0,
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tokens_used": 0,
+        "replans": 0
+      }
+    }
+  ],
+  "summary": {
+    "modes": {
+      "off": {
+        "passed": 8,
+        "total": 8,
+        "accuracy": 1.0,
+        "median_seconds": 0.0,
+        "model_calls": 0
+      },
+      "ultra": {
+        "passed": 8,
+        "total": 8,
+        "accuracy": 1.0,
+        "median_seconds": 0.0005,
+        "model_calls": 0
+      }
+    },
+    "regressions": [],
+    "improvements": [],
+    "runtime_errors": 0
+  },
+  "complete": true,
+  "quality_gate": {
+    "min_ultra_accuracy": 0.0,
+    "max_regressions": null
+  },
+  "note": "MOCK HARNESS SELF-TEST ONLY. This uses a deterministic mock responder, not a real LLM. It verifies the eval harness/scoring/report pipeline, NOT model quality.",
+  "mode": "mock_harness_self_test"
+}

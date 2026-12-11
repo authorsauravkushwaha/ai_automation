@@ -23,6 +23,7 @@ from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from hinata import __version__
 from hinata.automation.app_control import AutomationError
 from hinata.automation.browser_search import open_browser_search
 from hinata.security.net_guards import build_public_web_opener
@@ -30,7 +31,7 @@ from hinata.security.offline_guard import OfflineGuard, OfflinePolicyError
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) HINATA-Assistant/1.0 Safari/537.36"
+    f"AppleWebKit/537.36 (KHTML, like Gecko) HINATA-Assistant/{__version__} Safari/537.36"
 )
 MAX_DOWNLOAD_BYTES = 260_000
 

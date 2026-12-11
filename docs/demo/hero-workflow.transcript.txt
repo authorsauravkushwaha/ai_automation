@@ -1,0 +1,190 @@
+HINATA hero workflow demo (no model)
+========================================
+
+1) Index sample workspace
+Request: index folder /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace
+Response: 'knowledge_sync' needs explicit confirmation before it can run.
+Confirmed: Folder sync: indexed 4, unchanged 0, removed 0 missing sources, 0 failed.
+
+2) List indexed knowledge
+Request: list knowledge
+Response: current: /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/README.md (1 chunks, 0 vectors)
+current: /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/backup_policy.md (1 chunks, 0 vectors)
+current: /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/onboarding.md (1 chunks, 0 vectors)
+current: /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/project_overview.md (1 chunks, 0 vectors)
+
+3) Search for onboarding checklist
+Request: search knowledge for onboarding checklist
+Response: [/tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/README.md chunk 1 section: Windows PowerShell lines 1-44]
+# Sample workspace (HINATA hero workflow)
+
+This folder is a tiny demo workspace for HINATA's local docs workflow.
+
+## Fastest way (reproducible, no model)
+
+From the repo root:
+
+```bash
+python scripts/demo_hero_workflow.py
+```
+
+## Manual way (inside HINATA)
+
+1. Copy this folder into a permitted location (default allowed roots include `~/Documents`):
+
+```bash
+# macOS/Linux
+cp -r examples/sample_workspace ~/Documents/hinata-sample-workspace
+
+# Windows PowerShell
+Copy-Item -Recurse examples/sample_workspace "$HOME\Documents\hinata-sample-workspace"
+```
+
+2. Start HINATA:
+
+```bash
+python -m hinata --no-llm
+```
+
+3. Run:
+
+```text
+index folder Documents/hinata-sample-workspace
+list knowledge
+search knowledge for onboarding checklist
+search knowledge for backup retention policy
+```
+
+Notes:
+- `search knowledge ...` works without a model (local lexical search).
+- `ask knowledge ...` gives a synthesized answer when a local model is configured.
+- Indexing requires the normal confirmation/permission flow.
+- Default allowed roots are configured in `config.toml` (`[security].allowed_roots`). If you want to index a different folder, add it there.
+
+[/tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/onboarding.md chunk 1 section: Day 3 lines 1-17]
+# Team Onboarding Checklist
+
+New team members should complete these steps during the first week.
+
+## Day 1
+- Sign the access request form
+- Set up the project repository
+- Read the Project Overview document
+
+## Day 2
+- Configure the local development environment
+- Run the test suite
+- Join the support channel
+
+## Day 3
+- Pick a starter issue
+- Open a pull request with a small documentation fix
+
+4) Search for backup retention policy
+Request: search knowledge for backup retention policy
+Response: [/tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/backup_policy.md chunk 1 section: Restore test lines 1-13]
+# Backup Policy
+
+## Schedule
+- Database backups run every day at 02:00 UTC.
+- File storage backups run every day at 03:00 UTC.
+
+## Retention
+- Daily backups are kept for 14 days.
+- Weekly backups are kept for 8 weeks.
+
+## Restore test
+- A restore test is performed on the first Monday of each month.
+- The on-call engineer documents the result in the operations log.
+
+[/tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/README.md chunk 1 section: Windows PowerShell lines 1-44]
+# Sample workspace (HINATA hero workflow)
+
+This folder is a tiny demo workspace for HINATA's local docs workflow.
+
+## Fastest way (reproducible, no model)
+
+From the repo root:
+
+```bash
+python scripts/demo_hero_workflow.py
+```
+
+## Manual way (inside HINATA)
+
+1. Copy this folder into a permitted location (default allowed roots include `~/Documents`):
+
+```bash
+# macOS/Linux
+cp -r examples/sample_workspace ~/Documents/hinata-sample-workspace
+
+# Windows PowerShell
+Copy-Item -Recurse examples/sample_workspace "$HOME\Documents\hinata-sample-workspace"
+```
+
+2. Start HINATA:
+
+```bash
+python -m hinata --no-llm
+```
+
+3. Run:
+
+```text
+index folder Documents/hinata-sample-workspace
+list knowledge
+search knowledge for onboarding checklist
+search knowledge for backup retention policy
+```
+
+Notes:
+- `search knowledge ...` works without a model (local lexical search).
+- `ask knowledge ...` gives a synthesized answer when a local model is configured.
+- Indexing requires the normal confirmation/permission flow.
+- Default allowed roots are configured in `config.toml` (`[security].allowed_roots`). If you want to index a different folder, add it there.
+
+5) Ask knowledge (no-model grounded fallback)
+Request: ask knowledge what is the backup policy?
+Response: Grounded local answer (no model configured — extractive, cited):
+
+Best match:
+- Database backups run every day at 02:00 UTC.
+- File storage backups run every day at 03:00 UTC.
+- Daily backups are kept for 14 days.
+
+Cited excerpts:
+[1] /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/backup_policy.md chunk 1 [Restore test]
+# Backup Policy ## Schedule - Database backups run every day at 02:00 UTC. - File storage backups run every day at 03:00 UTC. ## Retention - Daily backups are kept for 14 days. - Weekly backups are kept for 8 weeks. ## Restore test - A restore test is performed on the first Monday of each month. - The on-call engineer documents the result in the operations log.
+
+[2] /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/README.md chunk 1 [Windows PowerShell]
+# Sample workspace (HINATA hero workflow) This folder is a tiny demo workspace for HINATA's local docs workflow. ## Fastest way (reproducible, no model) From the repo root: ```bash python scripts/demo_hero_workflow.py ``` ## Manual way (inside HINATA) 1. Copy this folder into a permitted location (default allowed roots include `~/Documents`): ```bash # macOS/Linux cp -r examples/sample_workspace ~/Documents/hinata...
+
+Sources:
+[1] /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/backup_policy.md (chunk 1)
+[2] /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/README.md (chunk 1)
+
+Note: this is a local extractive answer (no LLM synthesis). For a synthesized answer, configure a local model and retry.
+
+6) Ask a plain question (smart no-model fallback)
+Request: what is the backup policy?
+Response: Grounded local answer (no model configured — extractive, cited):
+
+Best match:
+- Database backups run every day at 02:00 UTC.
+- File storage backups run every day at 03:00 UTC.
+- Daily backups are kept for 14 days.
+
+Cited excerpts:
+[1] /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/backup_policy.md chunk 1 [Restore test]
+# Backup Policy ## Schedule - Database backups run every day at 02:00 UTC. - File storage backups run every day at 03:00 UTC. ## Retention - Daily backups are kept for 14 days. - Weekly backups are kept for 8 weeks. ## Restore test - A restore test is performed on the first Monday of each month. - The on-call engineer documents the result in the operations log.
+
+[2] /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/README.md chunk 1 [Windows PowerShell]
+# Sample workspace (HINATA hero workflow) This folder is a tiny demo workspace for HINATA's local docs workflow. ## Fastest way (reproducible, no model) From the repo root: ```bash python scripts/demo_hero_workflow.py ``` ## Manual way (inside HINATA) 1. Copy this folder into a permitted location (default allowed roots include `~/Documents`): ```bash # macOS/Linux cp -r examples/sample_workspace ~/Documents/hinata...
+
+Sources:
+[1] /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/backup_policy.md (chunk 1)
+[2] /tmp/hinata-demo-mkeimcbk/Documents/sample_workspace/README.md (chunk 1)
+
+Note: this is a local extractive answer (no LLM synthesis). For a synthesized answer, configure a local model and retry.
+
+Demo complete. Data was stored in a temporary directory and not kept.

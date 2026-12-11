@@ -55,6 +55,7 @@ POLICY = {
     "type_text": PermissionLevel.CONFIRM,
     "volume": PermissionLevel.SAFE,
     "system_info": PermissionLevel.SAFE,
+    "help": PermissionLevel.SAFE,
     "hardware_profile": PermissionLevel.SAFE,
     "ai_fleet_profile": PermissionLevel.SAFE,
     "generate_image": PermissionLevel.CONFIRM,

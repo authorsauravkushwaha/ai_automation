@@ -28,6 +28,14 @@ MAX_FOLDER_FILES = 20
 MAX_FOLDER_DIRECTORIES = 500
 FOLDER_SCAN_SECONDS = 5.0
 DEFAULT_MIN_RELEVANCE = 0.05
+_SEARCH_STOPWORDS = frozenset({
+    "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
+    "to", "of", "in", "for", "on", "at", "by", "with", "and", "or", "but",
+    "it", "its", "this", "that", "these", "those",
+    "what", "which", "who", "whom", "how", "when", "where", "why",
+    "do", "does", "did", "can", "could", "should", "would", "will", "may",
+    "i", "me", "my", "we", "our", "you", "your",
+})
 
 
 def _estimate_tokens(text: str) -> int:
@@ -390,7 +398,10 @@ class KnowledgeIndex:
         return visible
 
     def search(self, query: str, limit: int = 5) -> list[dict]:
-        terms = list(dict.fromkeys(re.findall(r"\w+", query.casefold())))[:MAX_QUERY_TERMS]
+        raw_terms = list(dict.fromkeys(re.findall(r"\w+", query.casefold())))[:MAX_QUERY_TERMS]
+        terms = [term for term in raw_terms if term not in _SEARCH_STOPWORDS]
+        if not terms:
+            terms = raw_terms
         if not terms:
             return []
         rows = self.database.fetch_all("""SELECT c.path, c.ordinal, c.content, c.section, c.page_number,
@@ -401,9 +412,13 @@ class KnowledgeIndex:
         results = []
         for row in rows:
             path = row["path"]
-            words = set(re.findall(r"\w+", row["content"].casefold()))
-            score = sum(term in words for term in terms)
-            if score:
+            content = row["content"].casefold()
+            words = set(re.findall(r"\w+", content))
+            matched_terms = sum(1 for term in terms if term in words)
+            if matched_terms:
+                # Primary: distinct query terms matched. Secondary: total term frequency.
+                frequency = sum(content.count(term) for term in terms)
+                score = matched_terms * 100 + min(frequency, 99)
                 results.append(
                     {
                         "path": path,

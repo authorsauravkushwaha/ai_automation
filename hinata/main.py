@@ -140,6 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
     status = commands.add_parser("status", help="Show local model and feature status as JSON")
     status.add_argument("--no-model-check", action="store_true")
     commands.add_parser("doctor", help="Diagnose resources, local runtime, and optional dependencies")
+    commands.add_parser("demo", help="Run the no-model hero workflow demo (local docs search)")
 
     model = commands.add_parser("model", help="Inspect, profile, or download configured Ollama models")
     model.add_argument("operation", choices=["status", "pull", "hardware", "benchmark", "fleet", "apply-fleet"])
@@ -313,6 +314,13 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     assistant: HinataAssistant | None = None
     try:
+        if args.command == "demo":
+            import subprocess as _subprocess
+            script = Path(__file__).resolve().parent.parent / "scripts" / "demo_hero_workflow.py"
+            if not script.exists():
+                print("Demo script not found in this install. Run from the source repo: python scripts/demo_hero_workflow.py")
+                return 1
+            return _subprocess.call([sys.executable, str(script)])
         config = load_config(args.config)
         if args.command == "model" and args.operation == "pull":
             if config.ollama.provider != "ollama":
